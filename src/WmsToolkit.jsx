@@ -83,7 +83,7 @@ export function parseFFM(raw) {
 
 // อัปเดต SOP ทุกครั้งที่เคสใหม่สอนอะไรใหม่ — แก้ SOP_UPDATED ด้วย
 // when = ใช้เมื่อไหร่ (ภาษาหน้างาน), steps = ทีละขั้น อ้างชื่อปุ่ม/template ในหน้านี้ให้มากที่สุด
-const SOP_UPDATED = "28 พ.ย. 2569";
+const SOP_UPDATED = "3 ธ.ค. 2569";
 
 export const SOPS = [
   {
@@ -394,6 +394,18 @@ export const SOPS = [
       "Back up ทุกแถวก่อน",
       "ย้าย breakdown ไปผูก shipment ของเที่ยวใหม่ · แก้ flight_id ที่หัว D/O (in_delivery_orders) · แก้ flight_date ใน in_booking_flights · routing เที่ยวใหม่ mvt_status = RCF · ลบ shipment / routing ของเที่ยวเดิม",
       "ตัวอย่าง 999-97403585 CA821 11NOV → 12NOV (12/11/2569): breakdown 220018 → shipment 246572, D/O 168567 → flight 747978, ลบ shipment 246160 และ routing 224162",
+    ],
+  },
+  {
+    key: "receipt-wrong-row", title: "🧾 ใบเสร็จ (Receipt) ออกผิดแถว — ขอย้ายไปคู่กับ Invoice อื่น",
+    when: "หน้างานขอย้าย RECEIPT: REHC… ไปคู่กับ INVOICE: INHC… (ส่วนใหญ่กดออกใบเสร็จต่อกันหลายใบแล้วไปโดนแถวผิด)",
+    steps: [
+      "ตาราง: kn_cargo_handling_ratings (1 แถว = 1 invoice มี invoice_no, reciept_no (สะกดแบบนี้), receipt_dt, receipt_org_url = PDF) · kn_cargo_handling_invoice_histories (hist_type 'invoice' / 'reciept') · kn_cargo_handling_invoices",
+      "ค้น (อ่านอย่างเดียว): handling_ratings WHERE invoice_no = '<INHC>' OR reciept_no = '<REHC>' OR (prefix, awb) ของ AWB ในเคส + histories ของ rating เหล่านั้น → ดูว่าใบเสร็จไปอยู่แถวไหน (มักเป็นคนละ AWB ลูกค้าเดียวกัน) และแถวที่ถูกยังไม่มีใบเสร็จ",
+      "Export JSON เก็บไว้ แล้วส่งผู้พัฒนา (พี่บิว) — อย่าย้ายเอง: PDF ใบเสร็จสร้างจากแถวเดิม (AWB / ยอดของแถวผิด) ต้อง gen PDF ใหม่ ซึ่งทำใน Dataflare ไม่ได้",
+      "สิ่งที่ผู้พัฒนาทำ: ใส่ reciept_no + receipt_dt เดิมให้แถวที่ถูก พร้อม gen PDF ใหม่ (receipt_org_url ใหม่) · ล้างฟิลด์ใบเสร็จออกจากแถวผิด · เพิ่ม history แถวใหม่ hist_type 'reciept' ชี้แถวที่ถูก (history แถวเดิมไม่ได้แก้/ลบ)",
+      "หลังผู้พัฒนาแก้ ค้นซ้ำ: เลข REHC ต้องอยู่ที่แถวที่ถูกแถวเดียว · AWB ของแถวผิดยังมีใบเสร็จของตัวเองไหม (อาจมีอีกใบที่ออกก่อนหน้าไม่กี่วินาที)",
+      "ตัวอย่าง 999-97170430 CA821/27NOV (3/12/2569): REHC261200508 ไปลง rating 323006 (180-50871450, INHC261200128) → ผู้พัฒนาย้ายไป rating 323008 (INHC261200132 ยอด 5,112.46) gen PDF ใหม่ + history 340102",
     ],
   },
   {
