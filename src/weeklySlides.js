@@ -8,13 +8,13 @@ const FONT = "'Noto Sans Thai', sans-serif";
 const BAR_COLORS = ["#4f7ff5", "#ad91f3", "#f3b56c", "#ffd84f", "#ef7178", "#e87cc6", "#5ad2d4", "#5fc77f", "#8f6bd8", "#ff9f43"];
 
 // ── กลุ่มสไลด์ตามที่ทีมใช้ใน Weekly Update (Canva) ──
-const norm = (x) => String(x || "").toLowerCase().replace(/[\s_.\-]/g, "");
+const norm = (x) => String(x || "").toLowerCase().replace(/[\s_.\-()]/g, "");
 export const SLIDE_GROUPS = [
   { title: (n) => `METTBOT - ARL ${n} STATION`, match: (name) => /^arl/i.test(name.trim()) },
   { title: () => "METTBOT - ALL SITE SERVICE", names: ["DAD_BB_SC80", "PDR_LPN_Prod", "PDR_LPN_OPMM", "VIBHA_BKK_SC50S", "RAV_CHM", "RAM2_SC50S", "KKP_ASOKE"] },
   { title: () => "METTBOT - ALL SITE SERVICE", names: ["SCB_East", "SCB_West", "THAMC_FL1", "THAMC_FL2", "THAMC_FL4", "THAMC_FL5", "SP_Srinakarin", "AMATA"] },
   { title: () => "METTBOT - ALL SITE SERVICE", names: ["CP MEJI", "AOTGA_FL.B_East", "AOTGA_FL.B_West", "AOTGA_FL.2_West"] },
-  { title: () => "METTBOT MIX1 - ALL SITE SERVICE", names: ["SET RatchadaA", "SET RatchadaB", "SET RatchadaC", "SET Northpark1", "SET Northpark2", "SCB_HQ", "VIBHA_LCB"] },
+  { title: () => "METTBOT MIX1 - ALL SITE SERVICE", names: ["SET RatchadaA", "SET RatchadaB", "SET RatchadaC", "SET (Ratchada FL.BB)", "SET (Ratchada TowerA โถง)", "SET (Ratchada TowerA Fl5,6,9,26)", "SET Northpark1", "SET Northpark2", "SCB_HQ", "VIBHA_LCB"] },
 ];
 const groupOf = (name) => SLIDE_GROUPS.findIndex((g) => (g.match ? g.match(name) : g.names.some((n) => norm(n) === norm(name))));
 
@@ -25,7 +25,7 @@ export const DEFAULT_TARGETS = {
   DAD_BB_SC80: 5000, PDR_LPN_Prod: 1118, PDR_LPN_OPMM: 250, VIBHA_BKK_SC50S: 125, RAV_CHM: 800, RAM2_SC50S: 575, KKP_ASOKE: 600,
   SCB_East: 800, SCB_West: 800, THAMC_FL1: 600, THAMC_FL2: 600, THAMC_FL4: 600, THAMC_FL5: 600, SP_Srinakarin: 800, AMATA: 800,
   "CP MEJI": 800,
-  "SET RatchadaA": 600, "SET RatchadaB": 600, "SET RatchadaC": 600, "SET Northpark1": 600, "SET Northpark2": 600, SCB_HQ: 600, VIBHA_LCB: 600,
+  "SET RatchadaA": 600, "SET RatchadaB": 600, "SET RatchadaC": 600, "SET (Ratchada FL.BB)": 600, "SET (Ratchada TowerA โถง)": 600, "SET (Ratchada TowerA Fl5,6,9,26)": 600, "SET Northpark1": 600, "SET Northpark2": 600, SCB_HQ: 600, VIBHA_LCB: 600,
 };
 export function targetFor(name, saved = {}) {
   const k = Object.keys(saved).find((x) => norm(x) === norm(name)) ?? Object.keys(DEFAULT_TARGETS).find((x) => norm(x) === norm(name));

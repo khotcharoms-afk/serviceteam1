@@ -41,10 +41,14 @@ const SHEET_SITE_MAP = {
   'SET RatchadaA': ['SET_1'],
   'SET RatchadaB': ['SET_2'],
   'SET RatchadaC': ['SET_3'],
+  // ชื่อใหม่ในชีต (ธ.ค. 2569) — แทน RatchadaA/B/C ตามลำดับ
+  'SET (Ratchada FL.BB)': ['SET_1'],
+  'SET (Ratchada TowerA โถง)': ['SET_2'],
+  'SET (Ratchada TowerA Fl5,6,9,26)': ['SET_3'],
   'Cloud11': ['CLOUD11'],
 };
 // จับคู่หัวคอลัมน์แบบไม่สนตัวพิมพ์เล็ก/ใหญ่ ช่องว่าง _ - . (เช่น "CLOUD 11" = "Cloud11")
-const normKey = (x) => String(x || '').toLowerCase().replace(/[\s_.\-]/g, '');
+const normKey = (x) => String(x || '').toLowerCase().replace(/[\s_.\-()]/g, '');
 const SITE_MAP_NORM = Object.fromEntries(Object.entries(SHEET_SITE_MAP).map(([k, v]) => [normKey(k), v]));
 
 const THAI_WEEKDAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
