@@ -239,6 +239,8 @@ export const SOPS = [
       "ก่อนย้าย เช็กยอดคลังของตัวที่จะย้าย = ยอดรวม AWB − shipment ที่บินไปแล้ว · ถ้าตอนกด Partial ใส่ยอดผิด (ไม่ตรงกับที่หน้างานแจ้ง) แก้ booking_warehouses ของตัวนั้นให้เท่ายอดที่เหลือ ปริมาตรคิดตามสัดส่วนยอดเต็ม (เคส 703-13168864 24/232 → 54/520, 555-21014350 2/183 → 14/1333)",
       "ส่วนที่เหลืออาจอยู่ที่ตัวแม่ (Splited) ไม่ใช่ Newest — เช่น มีคนกด Re-route ตัวแม่ไปเที่ยวผิด → ย้อน routing ของตัวแม่กลับ (เคส 235-01017424 TK167 → TK173/03DEC)",
       "เที่ยวปลายทางต้องยังไม่ departed (dep_at ว่าง) · เที่ยวเดิมมักถูกกด departed ไปแล้วโดยไม่มีของส่วนนี้ ไม่ต้องแก้เที่ยวเดิม",
+      "Split กลับด้าน (ตัวที่ไม่มี shipment ค้างเที่ยวเก่าที่ออกแล้ว = 'บิลซ้ำ' ส่วนตัวที่มี shipment ไปผูกเที่ยวใหม่): ย้ายตัวไม่มี shipment ไปเที่ยวใหม่ + แก้คลังเป็นยอดที่เหลือ และย้ายตัวที่มี shipment กลับเที่ยวที่บินจริง (flight_id ใน shipment) — ไม่ต้องลบอะไร (เคส 555-21114295 SU285/14DEC → SU279/15DEC, 15/12/2569)",
+      "ผู้ช่วย AI ทำ SQL ชุดนี้ให้ได้: ภาพรวม AWB → back up → ย้าย routing / แก้ยอดคลัง (มีค่าเดิมกันแก้ผิด + SQL ย้อนกลับ)",
       "ที่มา: บทความ 'WMS Partial Shipment' ใน Knowledge Hub (Sayan, 13/9/2569)",
     ],
   },
@@ -777,6 +779,81 @@ SELECT w.id, w.piece || ' / ' || w.weight AS pcs_wt, w.created_at::text AS creat
 FROM ${S}kn_cargo_booking_warehouses w
 WHERE w.booking_id IN (SELECT id FROM ${S}kn_cargo_bookings WHERE prefix = '${prefix}' AND awb = '${awb}')
 ORDER BY w.id;`;
+}
+
+// ── SQL สำหรับเคส Partial / Split (ใช้ในผู้ช่วย AI) ──
+
+// ภาพรวม AWB ขาออก: แต่ละ booking อยู่เที่ยวไหน (D = departed) คลังเท่าไร shipment ที่บินแล้ว
+export function exportOverviewSql(prefix, awb) {
+  return `-- ภาพรวม AWB ${prefix}-${awb} (ขาออก) — อ่านอย่างเดียว
+-- fl = เที่ยวที่ผูกอยู่ (ลงท้าย D = departed แล้ว) · wh = คลัง id:ชิ้น/กก./ปริมาตร · sh = shipment ที่บินแล้ว ชิ้น/กก.@flight_id · td = ผูกกับ T/S
+SELECT b.id, b.split_status s, b.mvt_status m, b.ref_split rs, r.id rid, r.flight_id fid,
+  f.flight_no||'/'||to_char(f.std AT TIME ZONE 'Asia/Bangkok','DDMON')||CASE WHEN f.dep_at IS NULL THEN '' ELSE ' D' END fl,
+  (SELECT string_agg(w.id||':'||w.piece||'/'||w.weight||'/'||w.volume,' ') FROM ${S}kn_cargo_booking_warehouses w WHERE w.booking_id=b.id) wh,
+  (SELECT string_agg(s.piece||'/'||s.weight||'@'||im.flight_id,' ') FROM ${S}kn_cargo_shipments s
+     JOIN ${S}kn_cargo_manifests m ON m.id=s.manifest_id LEFT JOIN ${S}kn_cargo_imp_messages im ON im.id=m.imp_msg_id
+     WHERE s.booking_id=b.id) sh,
+  (SELECT count(*) FROM ${S}kn_cargo_transit_history_details t WHERE t.to_out_booking_id=b.id) td
+FROM ${S}kn_cargo_bookings b
+LEFT JOIN ${S}kn_cargo_booking_routings r ON r.booking_id=b.id
+LEFT JOIN ${S}kn_cargo_flights f ON f.id=r.flight_id
+WHERE b.prefix='${prefix}' AND b.awb='${awb}' ORDER BY b.id;`;
+}
+
+// หาเที่ยวบินของสายการบินตามเลข prefix ช่วงวันที่ (ดู id และ departed หรือยัง)
+export function flightRangeSql(airlinePrefix, flightNos, from, to) {
+  const list = flightNos.map((n) => `'${n}'`).join(",");
+  return `-- เที่ยวบิน ${flightNos.join("/")} (prefix ${airlinePrefix}) ${from} ถึง ${to} — dep_at ว่าง = ยังไม่ออก
+SELECT id, flight_no, type, (std AT TIME ZONE 'Asia/Bangkok')::text AS std_th, dep_at::text AS departed
+FROM ${S}kn_cargo_flights
+WHERE airline_prefix='${airlinePrefix}' AND flight_no IN (${list})
+  AND std BETWEEN '${from}' AND '${to}'::date + 1
+ORDER BY std;`;
+}
+
+// back up ทุกตารางของ AWB ขาออก → กดดาวน์โหลดผลเป็น JSON
+export function exportBackupSql(prefix, awb) {
+  return `-- BACK UP ทุกตารางของ ${prefix}-${awb} (ขาออก) → ปุ่มดาวน์โหลดมุมขวาล่าง → JSON → ตั้งชื่อ backup_<งาน>_${prefix}-${awb}_<วันที่>.json
+SELECT * FROM (
+  SELECT 'awb:'||c.table_name t, query_to_xml(format('SELECT * FROM aotga.%I WHERE awb = %L', c.table_name, '${awb}'), true, false, '')::text j
+  FROM information_schema.columns c
+  WHERE c.table_schema='aotga' AND c.column_name='awb' AND c.table_name LIKE 'kn_cargo_%'
+  UNION ALL
+  SELECT 'exbk:'||c.table_name, query_to_xml(format('SELECT * FROM aotga.%I WHERE booking_id IN (SELECT id FROM aotga.kn_cargo_bookings WHERE prefix=''${prefix}'' AND awb=''${awb}'')', c.table_name), true, false, '')::text
+  FROM information_schema.columns c
+  WHERE c.table_schema='aotga' AND c.column_name='booking_id' AND c.table_name LIKE 'kn_cargo_%'
+) z WHERE j <> '';`;
+}
+
+// ย้าย routing ของ booking ไปอีกเที่ยว — มีเงื่อนไขค่าเดิมกันแก้ผิดแถว/รันซ้ำ + SQL ย้อนกลับ
+export function moveRoutingSql({ routingId, bookingId, fromFlightId, toFlightId, uid }) {
+  return `-- ย้าย routing ${routingId} (booking ${bookingId}) จาก flight ${fromFlightId} → ${toFlightId}
+-- ต้องได้ผล 1 แถว · ถ้าได้ 0 แถว = ข้อมูลไม่ตรง (มีคนแก้ไปแล้ว / id ผิด) ให้หยุดแล้วค้นภาพรวมใหม่
+UPDATE ${S}kn_cargo_booking_routings
+   SET flight_id = ${toFlightId}, updated_at = now(), updated_by = ${uid}
+ WHERE id = ${routingId} AND booking_id = ${bookingId} AND flight_id = ${fromFlightId}
+RETURNING id, booking_id, flight_id;
+
+-- ย้อนกลับ (ถ้าจำเป็น):
+-- UPDATE ${S}kn_cargo_booking_routings SET flight_id = ${fromFlightId} WHERE id = ${routingId};`;
+}
+
+// แก้ยอดคลังของ booking (เช่น Newest ใส่ยอดผิด) — ปริมาตรคิดตามสัดส่วนถ้าไม่ระบุ
+export function fixWarehouseSql({ whId, bookingId, oldPiece, oldWeight, oldVolume, piece, weight, volume, uid }) {
+  const volExpr = volume !== "" && volume != null ? String(volume)
+    : (oldVolume !== "" && oldVolume != null && Number(oldPiece) > 0 ? String(Math.round((Number(oldVolume) * Number(piece) / Number(oldPiece)) * 1000) / 1000) : "volume");
+  const undo = oldWeight !== "" && oldWeight != null
+    ? `-- UPDATE ${S}kn_cargo_booking_warehouses SET piece = ${oldPiece}, weight = ${oldWeight}${oldVolume !== "" && oldVolume != null ? `, volume = ${oldVolume}` : ""} WHERE id = ${whId};`
+    : `-- จดค่าเดิม (ชิ้น/น้ำหนัก/ปริมาตร) จากผลค้นภาพรวมไว้ก่อนรัน`;
+  return `-- แก้ยอดคลัง ${whId} (booking ${bookingId}) จาก ${oldPiece} ชิ้น → ${piece} ชิ้น / ${weight} กก.
+-- ต้องได้ผล 1 แถว · ถ้าได้ 0 แถว = ยอดเดิมไม่ใช่ ${oldPiece} ชิ้นแล้ว ให้ค้นภาพรวมใหม่
+UPDATE ${S}kn_cargo_booking_warehouses
+   SET piece = ${piece}, weight = ${weight}, volume = ${volExpr}, updated_at = now(), updated_by = ${uid}
+ WHERE id = ${whId} AND booking_id = ${bookingId} AND piece = ${oldPiece}
+RETURNING id, booking_id, piece, weight, volume;
+
+-- ย้อนกลับ (ถ้าจำเป็น):
+${undo}`;
 }
 
 function AmendHelper({ c }) {

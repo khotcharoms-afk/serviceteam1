@@ -4,7 +4,7 @@
 
 import { daysLeft } from "./utils.js";
 import { deviceSearchText, sortDevices } from "./deviceImport.js";
-import { SOPS, parseFFM, awbCheckOk, sqlTemplates, amendSql, warehouseCheckSql } from "./WmsToolkit.jsx";
+import { SOPS, parseFFM, awbCheckOk, sqlTemplates, amendSql, warehouseCheckSql, exportOverviewSql, exportBackupSql, flightRangeSql, moveRoutingSql, fixWarehouseSql } from "./WmsToolkit.jsx";
 
 const STATUS_LABEL = { open: "เปิดเคส", inprogress: "กำลังดำเนินการ", hold: "รอดำเนินการ", done: "เสร็จสิ้น" };
 const ACTIVE = new Set(["open", "inprogress", "hold"]);
@@ -368,6 +368,39 @@ const TOOLS = {
         sql = amendSql(dir, prefix, awb, String(input.piece).trim(), String(input.weight).trim(), input.volume == null ? "" : String(input.volume).trim(), String(input.wms_user_id).trim());
         note = "แก้ทุกตารางในคำสั่งเดียว ผลจะบอกจำนวนแถวที่แก้ — ถ้าได้ 0 ทั้งหมด = ไม่ได้แก้ (มีหลาย shipment ต้องให้ admin/dev ทำ) แก้เสร็จให้ค้นซ้ำ";
         break;
+      }
+      case "overview_export":
+        title = "ภาพรวม AWB ขาออก (booking / เที่ยว / คลัง / shipment)"; sql = exportOverviewSql(prefix, awb);
+        note = "รันแล้ววางผลทั้งตารางกลับมาในแชท จะช่วยอ่านว่าส่วนไหนบินแล้ว ส่วนที่เหลืออยู่ booking ไหน และต้องแก้อะไร"; break;
+      case "backup_export":
+        title = "Back up ทุกตารางของ AWB (ขาออก)"; sql = exportBackupSql(prefix, awb);
+        note = "รันแล้วกดปุ่มดาวน์โหลดมุมขวาล่าง → JSON → เก็บไฟล์ไว้ ต้องทำก่อนรัน SQL แก้ทุกครั้ง"; break;
+      case "flight_range": {
+        const nos = String(input.flight_nos || input.flight_no || "").split(/[\s,\/]+/).map((x) => x.replace(/^[A-Z]{2}/i, "").trim()).filter((x) => /^\d{1,4}[A-Z]?$/i.test(x));
+        const ap = String(input.airline_prefix || prefix).trim();
+        if (!nos.length || !/^\d{3}$/.test(ap) || !/^\d{4}-\d{2}-\d{2}$/.test(String(input.date_from || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(input.date_to || "")))
+          return { error: "ต้องมี flight_nos (เช่น 277,279), date_from และ date_to (YYYY-MM-DD) และ airline_prefix 3 หลักถ้าไม่ใช่ prefix ของ AWB" };
+        title = `หาเที่ยวบิน ${nos.join("/")} ${input.date_from} ถึง ${input.date_to}`; sql = flightRangeSql(ap, nos.map((x) => x.toUpperCase()), input.date_from, input.date_to);
+        note = "ดู id ของเที่ยวที่จะย้ายไป และต้องยังไม่ departed (คอลัมน์ departed ว่าง)"; break;
+      }
+      case "move_routing": {
+        const ids = ["routing_id", "booking_id", "from_flight_id", "to_flight_id", "wms_user_id"];
+        const bad = ids.filter((k) => !/^\d+$/.test(String(input[k] ?? "").trim()));
+        if (bad.length) return { error: `ต้องมี ${bad.join(", ")} เป็นตัวเลข (เอาจากผลภาพรวม AWB / ผลหาเที่ยวบิน — wms_user_id ให้ถามผู้ใช้)` };
+        title = `ย้าย routing ${input.routing_id} ไป flight ${input.to_flight_id}`;
+        sql = moveRoutingSql({ routingId: input.routing_id, bookingId: input.booking_id, fromFlightId: input.from_flight_id, toFlightId: input.to_flight_id, uid: input.wms_user_id });
+        note = "รัน back up ก่อน · ผลต้องได้ 1 แถว · แก้เสร็จให้รันภาพรวม AWB ซ้ำ แล้วบอกหน้างานปิดหน้าจอแล้วเปิดใหม่"; break;
+      }
+      case "fix_warehouse": {
+        const ids = ["warehouse_id", "booking_id", "old_piece", "piece", "wms_user_id"];
+        const bad = ids.filter((k) => !/^\d+$/.test(String(input[k] ?? "").trim()));
+        if (bad.length || !num(input.weight)) return { error: `ต้องมี ${[...bad, ...(num(input.weight) ? [] : ["weight"])].join(", ")} (เอาจากคอลัมน์ wh ของผลภาพรวม — wms_user_id ให้ถามผู้ใช้)` };
+        for (const k of ["old_weight", "old_volume", "volume"]) if (input[k] != null && String(input[k]).trim() !== "" && !num(input[k])) return { error: `${k} ต้องเป็นตัวเลข` };
+        const v = (k) => (input[k] == null ? "" : String(input[k]).trim());
+        title = `แก้ยอดคลัง ${input.warehouse_id}: ${input.old_piece} → ${input.piece} ชิ้น / ${input.weight} กก.`;
+        sql = fixWarehouseSql({ whId: input.warehouse_id, bookingId: input.booking_id, oldPiece: input.old_piece, oldWeight: v("old_weight"), oldVolume: v("old_volume"),
+          piece: input.piece, weight: String(input.weight).trim(), volume: v("volume"), uid: input.wms_user_id });
+        note = "รัน back up ก่อน · ปริมาตรคิดตามสัดส่วนให้อัตโนมัติถ้าไม่ระบุ · ผลต้องได้ 1 แถว"; break;
       }
       default: return { error: "kind ไม่ถูกต้อง" };
     }

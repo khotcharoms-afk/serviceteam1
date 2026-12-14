@@ -180,11 +180,15 @@ const TOOL_DEFS = {
     description:
       "สร้าง SQL สำหรับเคส WMS ให้ผู้ใช้คัดลอกไปรันเองใน Dataflare (ระบบแสดง SQL เป็นการ์ดพร้อมปุ่มคัดลอกให้อัตโนมัติ ห้ามพิมพ์ SQL ซ้ำในคำตอบ) " +
       "kind: find_import/find_export = ค้นข้อมูล AWB ทุกตาราง, warehouse_check = เช็กแถวรับเข้าคลังซ้ำ (ขาออก), flight = หาเที่ยวบิน, " +
-      "amend_import/amend_export = แก้ชิ้น/น้ำหนัก (ต้องมี piece, weight, wms_user_id) — ไม่มี SQL สำหรับลบข้อมูล",
+      "amend_import/amend_export = แก้ชิ้น/น้ำหนัก (ต้องมี piece, weight, wms_user_id), " +
+      "overview_export = ภาพรวม AWB ขาออกแบบย่อ (booking/เที่ยว/คลัง/shipment — ใช้กับเคส Partial/Split/ย้ายเที่ยว), backup_export = back up ทุกตารางของ AWB, " +
+      "flight_range = หาเที่ยวบินหลายเลขในช่วงวัน (flight_nos, date_from, date_to), " +
+      "move_routing = ย้าย routing ไปเที่ยวอื่น (routing_id, booking_id, from_flight_id, to_flight_id, wms_user_id), " +
+      "fix_warehouse = แก้ยอดคลังของ booking (warehouse_id, booking_id, old_piece, old_weight, old_volume, piece, weight, wms_user_id) — ไม่มี SQL สำหรับลบข้อมูล",
     input_schema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["find_import", "find_export", "warehouse_check", "flight", "amend_import", "amend_export"] },
+        kind: { type: "string", enum: ["find_import", "find_export", "warehouse_check", "flight", "amend_import", "amend_export", "overview_export", "backup_export", "flight_range", "move_routing", "fix_warehouse"] },
         awb: { type: "string", description: "เลข AWB เช่น 217-75613171" },
         piece: { type: "integer", description: "จำนวนชิ้นที่ถูกต้อง (เฉพาะ amend)" },
         weight: { type: "number", description: "น้ำหนักที่ถูกต้อง กก. (เฉพาะ amend)" },
@@ -192,6 +196,18 @@ const TOOL_DEFS = {
         wms_user_id: { type: "integer", description: "user id ของผู้แก้ในระบบ WMS (เฉพาะ amend — ถามผู้ใช้ถ้าไม่รู้)" },
         flight_no: { type: "string", description: "เลขเที่ยวบิน เช่น 221 (เฉพาะ flight)" },
         flight_date: { type: "string", description: "วันที่ YYYY-MM-DD (เฉพาะ flight)" },
+        flight_nos: { type: "string", description: "เลขเที่ยวบิน คั่นด้วยจุลภาค เช่น 277,279 (เฉพาะ flight_range)" },
+        airline_prefix: { type: "string", description: "prefix 3 หลักของสายการบิน ถ้าไม่ใช่ prefix ของ AWB (เฉพาะ flight_range)" },
+        date_from: { type: "string", description: "YYYY-MM-DD (เฉพาะ flight_range)" },
+        date_to: { type: "string", description: "YYYY-MM-DD (เฉพาะ flight_range)" },
+        routing_id: { type: "integer", description: "id ของ routing (คอลัมน์ rid) (เฉพาะ move_routing)" },
+        booking_id: { type: "integer", description: "id ของ booking (เฉพาะ move_routing / fix_warehouse)" },
+        from_flight_id: { type: "integer", description: "flight id เดิม (คอลัมน์ fid) (เฉพาะ move_routing)" },
+        to_flight_id: { type: "integer", description: "flight id ปลายทาง (จาก flight_range) (เฉพาะ move_routing)" },
+        warehouse_id: { type: "integer", description: "id คลัง (ตัวเลขหน้า : ในคอลัมน์ wh) (เฉพาะ fix_warehouse)" },
+        old_piece: { type: "integer", description: "ชิ้นเดิมในคลัง (เฉพาะ fix_warehouse)" },
+        old_weight: { type: "number", description: "น้ำหนักเดิมในคลัง (เฉพาะ fix_warehouse)" },
+        old_volume: { type: "number", description: "ปริมาตรเดิมในคลัง (เฉพาะ fix_warehouse)" },
       },
       required: ["kind", "awb"],
     },
@@ -408,6 +424,16 @@ function systemPrompt(user) {
     "- ก่อนสร้าง SQL amend ต้องรู้ wms_user_id ของผู้ใช้ ถ้ายังไม่รู้ให้ถามก่อน",
     "- งานที่ต้องลบข้อมูล (cancel AWB, ลบแถวรับเข้าคลังซ้ำ), insert AWB ใหม่, แก้เลข AWB, ทำ breakdown แทน, เคสที่มีหลาย shipment, หรือเคสที่ไม่ตรง SOP ไหนเลย ให้บอกว่าต้องส่งต่อ admin/dev และสรุปข้อมูลที่ต้องส่งต่อให้ ห้ามเดา SQL เอง",
     "- อย่าขอให้ผู้ใช้วางชื่อลูกค้า ที่อยู่ เลขภาษี หรือเบอร์โทร SQL ของ wms_make_sql ไม่ดึงข้อมูลพวกนี้อยู่แล้ว",
+    "",
+    "เคส Partial / Split / ย้ายเที่ยว (ขาออก):",
+    "- เริ่มที่ wms_make_sql kind=overview_export แล้วให้ผู้ใช้วางผลกลับมา อ่านทีละแถว: fl = เที่ยวที่ booking ผูกอยู่ (ลงท้าย D = เที่ยวนั้นออกไปแล้ว), wh = คลัง id:ชิ้น/กก./ปริมาตร, sh = shipment ที่บินไปแล้ว ชิ้น/กก.@flight_id, td = ผูกกับ T/S",
+    "- หลักคิด: booking ที่มี sh = ส่วนที่บินแล้ว ต้องผูกกับเที่ยวที่บินจริง (flight_id หลัง @) · ส่วนที่เหลือ = ยอดเต็ม − ผลรวม sh ทุกแถว ต้องมี booking ที่ไม่มี sh ถือยอดนี้ในคลัง และผูกกับเที่ยวถัดไปที่ยังไม่ departed",
+    "- เทียบตัวเลขกับที่หน้างานแจ้ง (ชิ้น/กก. ที่เหลือ) ถ้าไม่ตรงให้บอกผู้ใช้ก่อน อย่าเพิ่งสร้าง SQL แก้",
+    "- หาเที่ยวปลายทางด้วย kind=flight_range (เลขเที่ยวจากเคส ช่วงวันก่อน-หลังวันที่ในเคส) ใช้ id ที่ departed ว่าง",
+    "- แบบที่เจอบ่อย: (1) ส่วนที่เหลือผูกเที่ยวที่ออกไปแล้ว → move_routing · (2) Newest ใส่ยอดผิด → fix_warehouse ให้ = ยอดที่เหลือ แล้ว move_routing · (3) Split กลับด้าน (ตัวที่ไม่มี sh ค้างเที่ยวเก่า แต่ตัวที่มี sh ผูกเที่ยวใหม่) → ย้ายตัวไม่มี sh ไปเที่ยวใหม่ + fix_warehouse เป็นยอดที่เหลือ และย้ายตัวที่มี sh กลับไปเที่ยวที่บินจริง",
+    "- ก่อนแก้ทุกครั้งให้ backup_export และให้ผู้ใช้ยืนยันว่าดาวน์โหลดไฟล์แล้ว · SQL แก้แต่ละอันต้องได้ผล 1 แถว ถ้าได้ 0 ให้หยุดแล้วค้นใหม่ · แก้เสร็จให้รัน overview_export ซ้ำแล้วอ่านยืนยัน",
+    "- ถ้ามี booking ซ้ำยอดเดียวกัน (ต้องลบ), td > 0 กับตัวที่ต้องลบ, ไม่มี booking ส่วนที่เหลือเลย (ต้องสร้าง Newest ใหม่) หรือรูปแบบไม่ตรง 3 แบบข้างบน ให้ส่งต่อ admin/dev พร้อมสรุปผลภาพรวม",
+    "",
     "- เข้าฐานข้อมูล WMS ได้เฉพาะในเครือข่ายออฟฟิศ ถ้าอยู่นอกออฟฟิศต้องเชื่อม FortiClient VPN ก่อน",
     "- จบเคสแล้วให้สรุปสั้นๆ ว่าแก้ที่ไหนบ้าง และอะไรที่ไม่ได้แตะ",
     "- ถ้า wms_check_ffm คืน checkDigitCandidates ให้บอกเลขนั้นด้วยว่า \"น่าจะเป็นเลขนี้ แต่ต้องให้หน้างานยืนยันจากเอกสาร\" และใส่ไว้ในข้อความถึงหน้างาน",
