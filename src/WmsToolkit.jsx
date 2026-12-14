@@ -83,7 +83,7 @@ export function parseFFM(raw) {
 
 // อัปเดต SOP ทุกครั้งที่เคสใหม่สอนอะไรใหม่ — แก้ SOP_UPDATED ด้วย
 // when = ใช้เมื่อไหร่ (ภาษาหน้างาน), steps = ทีละขั้น อ้างชื่อปุ่ม/template ในหน้านี้ให้มากที่สุด
-const SOP_UPDATED = "3 ธ.ค. 2569";
+const SOP_UPDATED = "15 ธ.ค. 2569";
 
 export const SOPS = [
   {
@@ -99,6 +99,8 @@ export const SOPS = [
       "Dataflare: Ctrl+Enter = รันคำสั่ง · ปุ่มดาวน์โหลดมุมขวาล่าง = เซฟผลลัพธ์เป็นไฟล์ · ถ้าพิมพ์แล้วไม่ติด ให้คลิกหน้าต่าง Dataflare ก่อน (อาจถูกย่ออยู่)",
       "แก้เฉพาะ AWB ที่หน้างานเปิดเคสมาเท่านั้น — เจอ AWB อื่นผิดแบบเดียวกันให้แจ้งไว้ แต่ไม่แก้จนกว่าจะมีเคส",
       "ย้าย invoice ไปอีก AWB: ห้ามแก้ awb/prefix ใน handling_ratings ตรงๆ — ให้หน้างานยกเลิก rating เดิมแล้วออก rating + invoice ใหม่ผ่านหน้าจอ",
+      "ทำผ่าน AnyDesk (Dataflare ของอีกเครื่อง): ก็ยังต้อง Export back up ก่อนแก้ทุกครั้ง — เซฟไว้ในเครื่องนั้นแล้วจดชื่อไฟล์ไว้ในสรุปเคส",
+      "ใช้ Claude ช่วยแก้: ดาวน์โหลด skill 'WMS Support' ในแท็บ 🤖 Claude Skill ไปติดตั้งใน Claude (มีวิธีติดตั้งในแท็บนั้น)",
     ],
   },
   {
@@ -234,6 +236,9 @@ export const SOPS = [
       "ค้นซ้ำให้ routing ชี้ไปเที่ยวบินใหม่แล้ว → ให้หน้างานเปิดหน้าจอเช็ก",
       "ขาออกที่ split แล้ว: ย้ายเฉพาะ routing ของตัว Newest (ที่ยังไม่มี shipment) · อย่าย้ายใบ pre-manifest (preman_histories) ของเที่ยวเดิมไปด้วย เพราะใบเดียวมี AWB อื่นปนอยู่ — ให้หน้างานทำ Pre-Manifest ใหม่ในเที่ยวใหม่",
       "ตัวอย่าง 235-91695951 TK173 22NOV → 23NOV (23/11/2569): Newest 225684 (33/356) ย้าย routing 308615 อย่างเดียว · ใบ PM26111745/49/50 มี AWB อื่น 5–7 ใบ ไม่แตะ",
+      "ก่อนย้าย เช็กยอดคลังของตัวที่จะย้าย = ยอดรวม AWB − shipment ที่บินไปแล้ว · ถ้าตอนกด Partial ใส่ยอดผิด (ไม่ตรงกับที่หน้างานแจ้ง) แก้ booking_warehouses ของตัวนั้นให้เท่ายอดที่เหลือ ปริมาตรคิดตามสัดส่วนยอดเต็ม (เคส 703-13168864 24/232 → 54/520, 555-21014350 2/183 → 14/1333)",
+      "ส่วนที่เหลืออาจอยู่ที่ตัวแม่ (Splited) ไม่ใช่ Newest — เช่น มีคนกด Re-route ตัวแม่ไปเที่ยวผิด → ย้อน routing ของตัวแม่กลับ (เคส 235-01017424 TK167 → TK173/03DEC)",
+      "เที่ยวปลายทางต้องยังไม่ departed (dep_at ว่าง) · เที่ยวเดิมมักถูกกด departed ไปแล้วโดยไม่มีของส่วนนี้ ไม่ต้องแก้เที่ยวเดิม",
       "ที่มา: บทความ 'WMS Partial Shipment' ใน Knowledge Hub (Sayan, 13/9/2569)",
     ],
   },
@@ -263,6 +268,7 @@ export const SOPS = [
       "ถ้าลบ booking แล้ว error foreign key จาก kn_cargo_transit_history_details (to_out_booking_id) = เป็นของ transit — ต้องให้ประวัตินั้นชี้ไป booking ที่เก็บไว้ก่อน หรือปล่อย booking ไว้แบบไม่มี routing (ไม่กระทบ Total)",
       "ไม่ต้องลบ message_centers (ประวัติ FSU) แต่ใส่ไว้ในไฟล์ back up ด้วย · rating / e-weight ผูกกับเลข AWB ไม่ต้องแตะ",
       "Back up ทุกแถวเป็น JSON ก่อนทุกครั้ง แล้วค้นซ้ำว่าเที่ยวบินเหลือจำนวน AWB ถูกต้อง",
+      "ตัวอย่าง 881-26564020 DE2369/14DEC (14/12/2569): Newest 231340 (81/739) + 20 ชิ้นล็อต 2 มี booking ซ้ำ 2 ใบ (231339 ที่ 13DEC, 231525 จาก T/S) → แก้คลัง 231340 เป็น 101/919, ย้าย transit_history_details 29908 ให้ชี้ 231340, ลบ 231339 + 231525 พร้อมลูก ในคำสั่งเดียว",
     ],
   },
   {
@@ -321,6 +327,7 @@ export const SOPS = [
       "สร้างเที่ยวบินใหม่โดย copy แถวเดิมใน kn_cargo_flights (แก้ std/sta, ไม่ใส่ atd/ata/dep_at ให้หน้างาน manifest เอง)",
       "back up ก่อน แล้วย้ายของ AWB นั้นไปเที่ยวใหม่: routing, eweights, handling_ratings (flight_id), preman_histories ที่มีแค่ AWB นี้ · ลบ shipment ออกจาก manifest เดิม · booking mvt_status → PRE-MAN",
       "ตัวอย่าง 829-05315741 PG274 08NOV → 01NOV (8/11/2569): สร้าง flight 780038 · 829-05305355 ที่อยู่เที่ยวเดียวกันไม่แตะ",
+      "อีกแบบ: AWB ที่บินไปนานแล้วโผล่วันใหม่ = มีคนแก้วันที่ของเที่ยว ad-hoc เก่าเพื่อเอามาใช้ซ้ำ → ดู updated_at / updated_by ของ kn_cargo_flights · ถ้าเที่ยวนั้นมีแค่ AWB เก่า ให้เลื่อน std/sta/atd กลับ (เช่น − interval '9 days') · แนะนำหน้างานสร้างเที่ยว ad-hoc ใหม่แทนการแก้วันที่ (เคส 829-05320033 PG274 06DEC → 27NOV, 6/12/2569)",
     ],
   },
   {
@@ -848,10 +855,90 @@ function AmendHelper({ c }) {
   );
 }
 
+// ───────────────────────── Claude skill ─────────────────────────
+// skill = SKILL.md + references/queries.md (ไฟล์ใน repo) + references/sops.md (สร้างจาก SOPS ตอนกดดาวน์โหลด จึงตรงกับ SOP ล่าสุดเสมอ)
+
+export function sopsMarkdown() {
+  const out = [`# SOP เคส WMS (จาก ServiceLog → WMS Toolkit, อัปเดต ${SOP_UPDATED})`, "",
+    "แต่ละหัวข้อ: ใช้เมื่อ = อาการที่หน้างานแจ้ง · ขั้นตอน = วิธีที่ใช้แก้เคสจริง (ตัวอย่างเคสอยู่ท้ายหัวข้อ)",
+    "คำว่า 'SQL template' / 'แท็บ…' หมายถึงเครื่องมือในหน้า WMS Toolkit — ถ้าไม่มีให้ใช้ query ใน references/queries.md แทน", ""];
+  for (const s of SOPS) {
+    out.push(`## ${s.title}`, "");
+    if (s.when) out.push(`**ใช้เมื่อ:** ${s.when}`, "");
+    s.steps.forEach((st, i) => out.push(`${i + 1}. ${st}`));
+    out.push("");
+  }
+  return out.join("\n");
+}
+
+function SkillDownload({ c }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const download = async () => {
+    setBusy(true); setErr("");
+    try {
+      const [{ default: JSZip }, skill, queries] = await Promise.all([
+        import("jszip"),
+        import("../skills/wms-support/SKILL.md?raw"),
+        import("../skills/wms-support/references/queries.md?raw"),
+      ]);
+      const zip = new JSZip();
+      const dir = zip.folder("wms-support");
+      dir.file("SKILL.md", skill.default);
+      dir.file("references/queries.md", queries.default);
+      dir.file("references/sops.md", sopsMarkdown());
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "wms-support.zip";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      setErr(String(e?.message || e));
+    } finally { setBusy(false); }
+  };
+  const box = { background: c.card, border: `1px solid ${c.border}`, borderRadius: 12, padding: "14px 16px" };
+  const li = { fontSize: 13.5, color: c.text700 || c.text900, lineHeight: 1.7 };
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <div style={box}>
+        <div style={{ fontSize: 15, fontWeight: 700, color: c.text900 }}>🤖 Skill "WMS Support" สำหรับ Claude</div>
+        <div style={{ fontSize: 13, color: c.text500, marginTop: 4, lineHeight: 1.6 }}>
+          รวมกติกา, โครงสร้างตาราง, query สำเร็จรูป และ SOP ทุกหัวข้อในหน้านี้ (อัปเดต {SOP_UPDATED}) ให้ Claude ใช้แก้เคส WMS แบบเดียวกับที่ทีมทำ
+        </div>
+        <button onClick={download} disabled={busy} style={{ marginTop: 12, padding: "9px 16px", borderRadius: 8, border: "none",
+          background: c.ink, color: c.onInk, fontWeight: 700, fontSize: 13.5, cursor: busy ? "wait" : "pointer", fontFamily: "inherit" }}>
+          {busy ? "กำลังสร้างไฟล์…" : "⬇️ ดาวน์โหลด wms-support.zip"}
+        </button>
+        {err && <div style={{ color: c.danger, fontSize: 12.5, marginTop: 8 }}>ดาวน์โหลดไม่สำเร็จ: {err}</div>}
+      </div>
+      <div style={box}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: c.text900, marginBottom: 6 }}>วิธีติดตั้ง</div>
+        <ol style={{ margin: 0, paddingLeft: 20 }}>
+          <li style={li}>เปิด Claude (เว็บหรือแอป) → <b>Customize → Skills</b></li>
+          <li style={li}>กด <b>+</b> / Upload skill → เลือกไฟล์ <b>wms-support.zip</b> (ไม่ต้องแตกไฟล์) → เปิดสวิตช์ให้ใช้งาน</li>
+          <li style={li}>ถ้าไม่เห็นเมนู Skills: เปิด Code execution ใน Settings → Capabilities ก่อน</li>
+          <li style={li}>ใช้งาน: ส่งภาพเคสจาก Request for Support ให้ Claude แล้วบอก "ช่วยแก้เคสนี้" — Claude จะอ่าน skill เอง</li>
+          <li style={li}>SOP มีอัปเดต → กดดาวน์โหลดใหม่แล้วอัปโหลดทับ</li>
+        </ol>
+      </div>
+      <div style={box}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: c.text900, marginBottom: 6 }}>ข้อควรรู้</div>
+        <ul style={{ margin: 0, paddingLeft: 20 }}>
+          <li style={li}><b>บัญชีฟรี</b>: ใช้ถามวิธีแก้ / ขอ SQL ได้ แล้วนำไปรันใน Dataflare เอง</li>
+          <li style={li}><b>ให้ Claude เข้าเครื่องแก้ให้</b> (computer use): ต้องใช้ Claude แพลนที่มี computer use + แอป Claude Desktop บนเครื่องที่มี Dataflare</li>
+          <li style={li}>บอก Claude ให้ใช้ <b>user id ของตัวเอง</b> ใน updated_by (skill ไม่รู้ id ของแต่ละคน)</li>
+          <li style={li}>กติกาเดิมยังใช้: back up ก่อนแก้ทุกครั้ง, แก้เฉพาะ AWB ที่มีเคส, เรื่องใบเสร็จ / error ใหม่ ส่งผู้พัฒนา</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 export default function WmsToolkit() {
   const { c } = useTheme();
   const [tab, setTab] = useState("ffm");
-  const tabs = [["ffm", "ตรวจ FFM"], ["amend", "⚖️ แก้น้ำหนัก"], ["sop", "SOP"], ["sql", "SQL template"]];
+  const tabs = [["ffm", "ตรวจ FFM"], ["amend", "⚖️ แก้น้ำหนัก"], ["sop", "SOP"], ["sql", "SQL template"], ["skill", "🤖 Claude Skill"]];
   const chip = (on) => ({ padding: "7px 14px", borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
     whiteSpace: "nowrap", border: `1px solid ${on ? c.ink : c.border}`, background: on ? c.ink : c.card, color: on ? c.onInk : c.text500 });
   return (
@@ -866,6 +953,7 @@ export default function WmsToolkit() {
       {tab === "sop" && <SopList c={c} />}
       {tab === "amend" && <AmendHelper c={c} />}
       {tab === "sql" && <SqlTemplates c={c} />}
+      {tab === "skill" && <SkillDownload c={c} />}
     </div>
   );
 }
