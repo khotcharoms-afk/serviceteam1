@@ -1,4 +1,5 @@
 import Icon from "./components/Icon.jsx";
+import { matchProject } from "./projectMatch.js";
 import { FullLoader } from "./UI.jsx";
 import { uiConfirm } from "./components/Dialogs.jsx";
 import { useState, useEffect, lazy, Suspense } from "react";
@@ -580,7 +581,8 @@ export default function App({ currentUser, onSignOut }) {
       }).filter(r => r.name);
       setImportRows(mapped);
       const sel = {};
-      mapped.forEach(r => { sel[r.key] = true; });
+      // ตั้งต้น: ไม่เลือกรายการที่ซ้ำ (อาจซ้ำยังเลือกไว้ ให้ผู้ใช้ดูแล้วตัดสินใจ)
+      mapped.forEach(r => { sel[r.key] = matchProject(r, projects)?.type !== "dup"; });
       setImportSelected(sel);
       setImportModal(true);
     };
@@ -612,7 +614,8 @@ export default function App({ currentUser, onSignOut }) {
       })).filter(r => r.title);
       setImportCaseRows(mapped);
       const sel = {};
-      mapped.forEach(r => { sel[r.key] = true; });
+      // ตั้งต้น: ไม่เลือกรายการที่ซ้ำ (อาจซ้ำยังเลือกไว้ ให้ผู้ใช้ดูแล้วตัดสินใจ)
+      mapped.forEach(r => { sel[r.key] = matchProject(r, projects)?.type !== "dup"; });
       setImportCaseSel(sel);
       setImportCaseModal(true);
     };
@@ -656,8 +659,8 @@ export default function App({ currentUser, onSignOut }) {
     setSaving(true);
     const toImport = importRows.filter(r => importSelected[r.key]);
     // กัน import ซ้ำ — เช็คชื่อกับโครงการที่มีอยู่แล้ว
-    const existingNames = new Set(projects.map(p => (p.name||"").trim().toLowerCase()));
-    const newOnly    = toImport.filter(r => !existingNames.has((r.name||"").trim().toLowerCase()));
+    // ข้ามเฉพาะที่ "ซ้ำ" (รหัสตรง หรือชื่อตรงเมื่อไม่สนช่องว่าง/เครื่องหมาย) — "อาจซ้ำ" ให้ผู้ใช้เลือกเองในหน้าต่าง import
+    const newOnly    = toImport.filter(r => matchProject(r, projects)?.type !== "dup");
     const dupCount   = toImport.length - newOnly.length;
     if (newOnly.length === 0) {
       showToast(`ทุกโครงการมีอยู่แล้วในระบบ (${dupCount} รายการซ้ำ)`, "error");
