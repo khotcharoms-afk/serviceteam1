@@ -8,7 +8,18 @@ import { uiAlert, uiConfirm, uiPrompt } from "./components/Dialogs.jsx";
 // ลายเซ็นหัวหน้าไปอยู่ช่อง "ผู้ตรวจสอบการเข้าทำงาน" ของใบ OR เฉพาะรายการที่อนุมัติแล้วและยังไม่ถูกแก้หลังอนุมัติ
 
 const APPROVER_ROLES = ["admin", "dev"];
-export const isApprover = (u) => APPROVER_ROLES.includes(u?.role);
+export const isApprover = (u, approverUids = []) => APPROVER_ROLES.includes(u?.role) || approverUids.includes(u?.id || u?.uid);
+
+// ผู้อนุมัติที่กำหนด (settings/otApproval.approverUids) — แจ้งเตือนไปที่คนเหล่านี้ ถ้ายังไม่กำหนดแจ้ง admin/dev ทั้งหมด
+export function useOTApprovers() {
+  const [uids, setUids] = useState([]);
+  useEffect(() => onSnapshot(doc(db, "settings", "otApproval"),
+    (d) => setUids(d.exists() ? (d.data().approverUids || []) : []), () => setUids([])), []);
+  return uids;
+}
+const notifyTargets = (users, approverUids, exceptUid) =>
+  (approverUids.length ? users.filter((u) => approverUids.includes(u.id)) : users.filter((u) => APPROVER_ROLES.includes(u.role)))
+    .filter((u) => u.id !== exceptUid);
 
 // ค่าที่ใช้เช็คว่ารายการถูกแก้หลังส่ง/อนุมัติหรือไม่
 export function fingerprint(r) {
@@ -141,7 +152,7 @@ function RecordTable({ rows, c }) {
 }
 
 // ── เจ้าของ: ส่งตรวจ ──
-export function SubmitOTModal({ c, records, profile, currentUser, users, submissions, onClose }) {
+export function SubmitOTModal({ c, records, profile, currentUser, users, submissions, approverUids = [], onClose }) {
   const st = useStyles(c);
   const uid = currentUser?.id || currentUser?.uid;
   const [range, setRange] = useState(defaultCycle);
@@ -172,7 +183,7 @@ export function SubmitOTModal({ c, records, profile, currentUser, users, submiss
         await deleteDoc(doc(db, "otSubmissions", s.id)).catch(() => {});
       }
       const msg = `${ownerName} ส่ง OT ${list.length} รายการ (${total} ชม.) ช่วง ${fmtDate(range.from)}–${fmtDate(range.to)} ให้ตรวจ`;
-      await notify(users.filter((u) => isApprover(u) && u.id !== uid)
+      await notify(notifyTargets(users, approverUids, uid)
         .map((u) => ({ toUid: u.id, toName: u.name, fromName: ownerName, title: "OT รออนุมัติ", message: msg })));
       onClose();
       uiAlert("ส่งให้หัวหน้าตรวจแล้ว\n\nเมื่ออนุมัติ ลายเซ็นหัวหน้าจะขึ้นในใบ OR ตอน Export");
@@ -186,7 +197,7 @@ export function SubmitOTModal({ c, records, profile, currentUser, users, submiss
     <Overlay c={c} onClose={onClose}>
       <div style={{ fontSize: 16, fontWeight: 600 }}>ส่ง OT ให้หัวหน้าตรวจ</div>
       <div style={{ fontSize: 13, color: c.text500, marginTop: 4, marginBottom: 20 }}>
-        Admin/Dev คนใดก็ได้อนุมัติได้ · ลายเซ็นหัวหน้าจะลงช่องผู้ตรวจสอบในใบ OR
+        ส่งถึง {approverUids.length ? users.filter((u) => approverUids.includes(u.id)).map((u) => u.name).join(", ") || "ผู้อนุมัติ" : "Admin/Dev"} · ลายเซ็นหัวหน้าจะลงช่องผู้ตรวจสอบในใบ OR
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 16 }}>
         <div><label style={st.lbl}>ตั้งแต่วันที่</label>
@@ -216,7 +227,7 @@ export function SubmitOTModal({ c, records, profile, currentUser, users, submiss
 }
 
 // ── หัวหน้า: กล่องรออนุมัติ + ประวัติ / เจ้าของ: ดูชุดที่ส่ง ──
-export function ApprovalCenter({ c, mode, submissions, currentUser, profile, users, onClose }) {
+export function ApprovalCenter({ c, mode, submissions, currentUser, profile, users, approverUids = [], onClose }) {
   const st = useStyles(c);
   const uid = currentUser?.id || currentUser?.uid;
   const [tab, setTab] = useState("pending");
@@ -248,6 +259,9 @@ export function ApprovalCenter({ c, mode, submissions, currentUser, profile, use
               ))}
             </div>
           )}
+          {mode === "approver" && APPROVER_ROLES.includes(currentUser?.role) && (
+            <ApproverSettings c={c} st={st} users={users} approverUids={approverUids}/>
+          )}
           {shown.length === 0 ? (
             <div style={{ fontSize: 13, color: c.text500, padding: 32, textAlign: "center", border: `1px dashed ${c.border}`, borderRadius: 8 }}>
               {mode === "approver" && tab === "pending" ? "ไม่มี OT รออนุมัติ" : "ยังไม่มีรายการ"}
@@ -273,6 +287,42 @@ export function ApprovalCenter({ c, mode, submissions, currentUser, profile, use
         </>
       )}
     </Overlay>
+  );
+}
+
+// admin/dev กำหนดว่าใครเป็นผู้อนุมัติ OT (หัวหน้า) — ไม่จำเป็นต้องเป็น admin
+function ApproverSettings({ c, st, users, approverUids }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const names = users.filter((u) => approverUids.includes(u.id)).map((u) => u.name);
+  async function toggle(u) {
+    const next = approverUids.includes(u.id) ? approverUids.filter((x) => x !== u.id) : [...approverUids, u.id];
+    setBusy(true);
+    try { await setDoc(doc(db, "settings", "otApproval"), { approverUids: next, updatedAt: new Date().toISOString() }, { merge: true }); }
+    catch (e) { uiAlert("บันทึกไม่สำเร็จ: " + e.message); }
+    setBusy(false);
+  }
+  return (
+    <div style={{ fontSize: 13, background: c.borderSoft, borderRadius: 8, padding: "10px 12px", marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ color: c.text500 }}>ผู้อนุมัติ:</span>
+        <b style={{ flex: 1, minWidth: 0 }}>{names.length ? names.join(", ") : "Admin/Dev ทุกคน"}</b>
+        <button onClick={() => setOpen((v) => !v)} style={{ ...st.btn, height: 28, fontSize: 12 }}>{open ? "เสร็จ" : "ตั้งค่า"}</button>
+      </div>
+      {open && (
+        <div style={{ marginTop: 10, maxHeight: 220, overflow: "auto", display: "grid", gap: 4 }}>
+          {users.filter((u) => !["pending", "disabled"].includes(u.role)).sort((a, b) => (a.name || "").localeCompare(b.name || "")).map((u) => (
+            <label key={u.id} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", opacity: busy ? 0.6 : 1 }}>
+              <input type="checkbox" checked={approverUids.includes(u.id)} disabled={busy} onChange={() => toggle(u)}/>
+              {u.name} <span style={{ color: c.text400, fontSize: 12 }}>{u.role}</span>
+            </label>
+          ))}
+          <div style={{ fontSize: 12, color: c.text500, marginTop: 4 }}>
+            คนที่เลือกอนุมัติได้แม้ไม่ใช่ Admin และจะได้แจ้งเตือนแทน Admin/Dev — Admin/Dev ยังอนุมัติได้เหมือนเดิม
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

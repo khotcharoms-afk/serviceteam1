@@ -23,6 +23,12 @@ service cloud.firestore {
     function myName() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name;
     }
+    // ผู้อนุมัติ OT: admin/dev หรือคนที่ admin/dev เลือกไว้ใน settings/otApproval
+    function isOTApprover() {
+      return isAdminOrDev() || (isApproved()
+        && exists(/databases/$(database)/documents/settings/otApproval)
+        && request.auth.uid in get(/databases/$(database)/documents/settings/otApproval).data.get("approverUids", []));
+    }
     function taskChanged() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -108,10 +114,10 @@ service cloud.firestore {
     // โปรไฟล์ OT (มีลายเซ็น): อ่าน/เขียนได้เฉพาะเจ้าของ
     // ชุด OT ที่ส่งให้หัวหน้าตรวจ — เจ้าของส่ง/ยกเลิก, admin/dev อนุมัติหรือตีกลับ (ห้ามอนุมัติของตัวเอง)
     match /otSubmissions/{id} {
-      allow read:   if isApproved() && (resource.data.ownerUid == request.auth.uid || isAdminOrDev());
+      allow read:   if isApproved() && (resource.data.ownerUid == request.auth.uid || isOTApprover());
       allow create: if isApproved() && request.resource.data.ownerUid == request.auth.uid
                                     && request.resource.data.status == "pending";
-      allow update: if isAdminOrDev() && resource.data.status == "pending"
+      allow update: if isOTApprover() && resource.data.status == "pending"
                                       && resource.data.ownerUid != request.auth.uid
                                       && request.resource.data.decidedByUid == request.auth.uid
                                       && request.resource.data.status in ["approved","rejected"]
@@ -184,8 +190,10 @@ service cloud.firestore {
     }
 
     // ── ค่าตั้งของระบบ (เช่น target หุ่นยนต์ของสไลด์รายสัปดาห์) ──
+    // ยกเว้น otApproval (รายชื่อผู้อนุมัติ OT) แก้ได้เฉพาะ admin/dev
     match /settings/{id} {
-      allow read, write: if isApproved();
+      allow read: if isApproved();
+      allow write: if isApproved() && (id != "otApproval" || isAdminOrDev());
     }
 
     // ── อื่นๆ ──────────────────────────────────────────────────

@@ -5,7 +5,7 @@ import OTModal from "./OTModal.jsx";
 import { useTheme } from "./theme.js";
 import { ORSettingsPanel, ORMigrateModal, planMigration } from "./ORSettingsPanel.jsx";
 import { uiAlert, uiConfirm } from "./components/Dialogs.jsx";
-import { useOTSubmissions, isApprover, approvalOf, SubmitOTModal, ApprovalCenter, StatusBadge } from "./OTApproval.jsx";
+import { useOTSubmissions, useOTApprovers, isApprover, approvalOf, SubmitOTModal, ApprovalCenter, StatusBadge } from "./OTApproval.jsx";
 
 export default function OTPage({ onBack, projects, users, currentUser }) {
   const { c } = useTheme();
@@ -31,7 +31,8 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
   const [migratePlan, setMigratePlan] = useState(null);
   const [migrating, setMigrating] = useState(false);
   const uid = currentUser?.id || currentUser?.uid;
-  const approver = isApprover(currentUser);
+  const approverUids = useOTApprovers();
+  const approver = isApprover(currentUser, approverUids);
   const { mine: mySubs, all: allSubs } = useOTSubmissions(uid, approver);
   const [showSubmit, setShowSubmit] = useState(false);
   const [center, setCenter] = useState(() => {
@@ -534,11 +535,11 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
 
       {showSubmit && (
         <SubmitOTModal c={c} records={ownRecords} profile={profile} currentUser={currentUser} users={users}
-          submissions={mySubs} onClose={()=>setShowSubmit(false)}/>
+          submissions={mySubs} approverUids={approverUids} onClose={()=>setShowSubmit(false)}/>
       )}
       {centerMode && (
         <ApprovalCenter c={c} mode={centerMode} submissions={centerMode==="approver" ? allSubs : mySubs}
-          currentUser={currentUser} profile={profile} users={users} onClose={()=>setCenter(null)}/>
+          currentUser={currentUser} profile={profile} users={users} approverUids={approverUids} onClose={()=>setCenter(null)}/>
       )}
 
       {showModal && (
