@@ -240,7 +240,7 @@ export default function AdminUsers({ onBack, currentUser }) {
       )}
 
       {editUser && (
-        <EditUserModal user={editUser} onClose={()=>setEditUser(null)} onSave={saveUserSettings}/>
+        <EditUserModal user={editUser} isDev={currentUser?.role==="dev"} onClose={()=>setEditUser(null)} onSave={saveUserSettings}/>
       )}
     </div>
   );
@@ -327,7 +327,7 @@ function UserCard({ user, onRole, onDisable, onRestore, onEdit, currentUser }) {
   );
 }
 
-function EditUserModal({ user, onClose, onSave }) {
+function EditUserModal({ user, isDev, onClose, onSave }) {
   const { c } = useTheme();
   const [resetState, setResetState] = useState("");   // "" | "sending" | "sent" | ข้อความ error
   const [newPw, setNewPw] = useState("");
@@ -360,6 +360,7 @@ function EditUserModal({ user, onClose, onSave }) {
     catch (ex) { setResetState(AUTH_ERR[ex.code] || ex.message); }
   }
   const [name, setName] = useState(user.name||"");
+  const [nameTH, setNameTH] = useState(user.nameTH||"");
   const [onsiteRate, setOnsiteRate] = useState(user.onsiteRate?.toString()||"");
   const [canEditShift, setCanEditShift] = useState(!!user.canEditShift);
   const q = user.leaveQuota || {};
@@ -376,7 +377,15 @@ function EditUserModal({ user, onClose, onSave }) {
     if (!newName) { uiAlert("กรุณาใส่ชื่อ"); return; }
     if (newName !== user.name && !await uiConfirm(`เปลี่ยนชื่อ "${user.name||"-"}" เป็น "${newName}"?\n\nเคส งาน Onsite และ OT ที่บันทึกไว้แล้วจะยังแสดงชื่อเดิม`)) return;
     setSaving(true);
+    const th = nameTH.trim().replace(/\s+/g," ");
+    if (isDev && th !== (user.nameTH||"")) {
+      try {
+        // ชื่อไทยใช้ในใบ OT/OR และเทียบกับชื่อผู้ตรวจสอบตอนลงลายเซ็นหัวหน้า
+        await setDoc(doc(db,"otProfiles",user.id), { nameTH: th, updatedAt: new Date().toISOString() }, { merge:true });
+      } catch (ex) { setSaving(false); uiAlert("บันทึกชื่อภาษาไทยไม่สำเร็จ: " + ex.message); return; }
+    }
     await onSave(user.id, {
+      ...(isDev && th !== (user.nameTH||"") ? { nameTH: th } : {}),
       ...(newName !== user.name ? { name: newName } : {}),
       onsiteRate: parseFloat(onsiteRate)||0,
       canEditShift,
@@ -430,6 +439,17 @@ function EditUserModal({ user, onClose, onSave }) {
             </div>
           )}
         </div>
+
+        {isDev && (
+          <div style={{ marginBottom:16 }}>
+            <label style={LB}>ชื่อภาษาไทย (ใบ OT / OR)</label>
+            <input value={nameTH} onChange={e=>setNameTH(e.target.value)} style={IS} placeholder="เช่น นายพีรพงษ์ คล่องวิชา"/>
+            <div style={{ fontSize:12,color:c.text500,marginTop:6,lineHeight:1.5 }}>
+              แทนชื่อในโปรไฟล์ OT ของผู้ใช้ — ถ้าเป็นผู้อนุมัติ OT ชื่อต้นต้องตรงกับชื่อผู้ตรวจสอบในรายการ ลายเซ็นจึงจะขึ้น
+              {!user.nameTH && " · ช่องว่างไม่ได้แปลว่ายังไม่มีชื่อ ผู้ใช้อาจกรอกเองไว้แล้ว"}
+            </div>
+          </div>
+        )}
 
         {/* ตั้งรหัสผ่านใหม่ทันที */}
         <div style={{ marginBottom:8,padding:12,background:c.bg,border:`1px solid ${c.border}`,borderRadius:8 }}>

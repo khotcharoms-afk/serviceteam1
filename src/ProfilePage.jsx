@@ -119,6 +119,8 @@ export default function ProfilePage({ onBack, currentUser, onSignOut }) {
         name: displayName || currentUser?.name || "",
         updatedAt: new Date().toISOString(),
       });
+      // สำเนาชื่อไทยไว้ที่ users ให้ dev เห็นในหน้าจัดการผู้ใช้
+      if ((otProfile.nameTH||"") !== (prev.nameTH||"")) await updateDoc(doc(db,"users",uid), { nameTH: otProfile.nameTH||"" }).catch(()=>{});
       setOtMsg("✅ บันทึกแล้ว");
     } catch(err) { setOtMsg("❌ " + err.message); }
     setOtSaving(false);
