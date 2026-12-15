@@ -106,6 +106,19 @@ service cloud.firestore {
       allow delete: if isApproved() && resource.data.createdBy == request.auth.uid;
     }
     // โปรไฟล์ OT (มีลายเซ็น): อ่าน/เขียนได้เฉพาะเจ้าของ
+    // ชุด OT ที่ส่งให้หัวหน้าตรวจ — เจ้าของส่ง/ยกเลิก, admin/dev อนุมัติหรือตีกลับ (ห้ามอนุมัติของตัวเอง)
+    match /otSubmissions/{id} {
+      allow read:   if isApproved() && (resource.data.ownerUid == request.auth.uid || isAdminOrDev());
+      allow create: if isApproved() && request.resource.data.ownerUid == request.auth.uid
+                                    && request.resource.data.status == "pending";
+      allow update: if isAdminOrDev() && resource.data.status == "pending"
+                                      && resource.data.ownerUid != request.auth.uid
+                                      && request.resource.data.decidedByUid == request.auth.uid
+                                      && request.resource.data.status in ["approved","rejected"]
+                                      && request.resource.data.diff(resource.data).affectedKeys()
+                                           .hasOnly(["status","comment","decidedAt","decidedByUid","decidedByName","signature"]);
+      allow delete: if isApproved() && resource.data.ownerUid == request.auth.uid;
+    }
     match /otProfiles/{uid} {
       allow read, write: if isLoggedIn() && request.auth.uid == uid;
     }
