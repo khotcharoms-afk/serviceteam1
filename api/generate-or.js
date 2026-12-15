@@ -120,7 +120,7 @@ function parseSignatures(list) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).end();
-  const { record, records, profile = {}, approvals = [] } = req.body || {};
+  const { record, records, profile = {}, approvals = [], preview = false } = req.body || {};
   const all = (records || (record ? [record] : [])).slice()
     .sort((a, b) => `${a.dateIn || ""} ${a.timeIn || ""}`.localeCompare(`${b.dateIn || ""} ${b.timeIn || ""}`));
   if (!all.length) return res.status(400).json({ error: "No records" });
@@ -190,7 +190,9 @@ export default async function handler(req, res) {
       x = x.replace(/(<wp:docPr id=")\d+/g, (_, p) => p + (++docPrId))
            .replace(/(<pic:cNvPr id=")\d+/g, (_, p) => p + (++pc));
       // page break before every page except the first (no empty paragraph at page top)
-      if (i > 0) x = x.replace(/<w:p\b([^>]*)><w:pPr>/, "<w:p$1><w:pPr><w:pageBreakBefore/>");
+      // ตัวดูตัวอย่างในเว็บ (docx-preview) ไม่รองรับ pageBreakBefore → ใช้ page break แบบ run แทน
+      if (i > 0) x = preview ? `<w:p><w:r><w:br w:type="page"/></w:r></w:p>` + x
+                             : x.replace(/<w:p\b([^>]*)><w:pPr>/, "<w:p$1><w:pPr><w:pageBreakBefore/>");
       // tiny paragraph after the table (Word needs one; keeps last page from spilling)
       return x + `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>`;
     });

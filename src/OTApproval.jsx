@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { db } from "./firebase.js";
 import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, query, where, writeBatch } from "firebase/firestore";
 import { uiAlert, uiConfirm, uiPrompt } from "./components/Dialogs.jsx";
+const OTDocPreview = lazy(() => import("./OTDocPreview.jsx"));
+
+// ฟิลด์ที่ใบ OR / หน้าปกใช้ — เก็บไว้กับชุดที่ส่ง ให้หัวหน้าเปิดดูเอกสารจริงได้ (หัวหน้าอ่าน otRecords ของคนอื่นไม่ได้)
+const DOC_FIELDS = ["serviceId", "count", "orProjectName", "projectName", "projectCode", "location", "desc", "examiner",
+  "dateIn", "dateOut", "timeIn", "timeOut", "hours", "remark", "name"];
+const PROFILE_FIELDS = ["nameTH", "empId", "position", "dept", "division", "supervisor", "supervisorOT", "staff", "signatures"];
+const MONTH_TH = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 
 // ── ส่ง OT ให้หัวหน้า (admin/dev) ตรวจ + อนุมัติด้วยลายเซ็น ──
 // otSubmissions/{id}: เจ้าของส่งเป็นชุดตามช่วงวันที่ → admin/dev อนุมัติ (แนบลายเซ็นของตัวเอง) หรือตีกลับ
@@ -184,9 +191,12 @@ export function SubmitOTModal({ c, records, profile, currentUser, users, submiss
       const ownerName = profile.nameTH?.trim() || currentUser?.name || "";
       await setDoc(doc(db, "otSubmissions", id), {
         ownerUid: uid, ownerName, from: range.from, to: range.to, note: note.trim(),
-        records: list.map((r) => ({ id: r.id, fp: fingerprint(r), examiner: r.examiner || "", dateIn: r.dateIn || "", timeIn: r.timeIn || "",
+        records: list.map((r) => ({
+          ...Object.fromEntries(DOC_FIELDS.filter((k) => r[k] !== undefined && r[k] !== null).map((k) => [k, r[k]])),
+          id: r.id, fp: fingerprint(r), examiner: r.examiner || "", dateIn: r.dateIn || "", timeIn: r.timeIn || "",
           timeOut: r.timeOut || "", hours: Number(r.hours) || 0, project: r.orProjectName || r.projectName || "",
           location: r.location || "", desc: r.desc || "" })),
+        profile: Object.fromEntries(PROFILE_FIELDS.filter((k) => profile[k] !== undefined).map((k) => [k, profile[k]])),
         totalHours: total, status: "pending", submittedAt: new Date().toISOString(),
       });
       // ชุดเก่าที่ยังรอตรวจและซ้อนกัน → ถอนออก
@@ -343,6 +353,29 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
   const enoughSigs = sigs.length >= MIN_APPROVER_SIGS;
   const [busy, setBusy] = useState(false);
   const self = s.ownerUid === uid;
+  const [doc_, setDoc_] = useState(null);
+
+  // เอกสารตัวอย่าง: ใช้ข้อมูลที่ส่งมา + ลายเซ็นหัวหน้า (อนุมัติแล้ว = ลายเซ็นที่ใช้อนุมัติ, รออนุมัติ = ลายเซ็นของผู้ที่กำลังดู)
+  function openDoc(kind) {
+    if (!s.profile) { uiAlert("ชุดนี้ส่งก่อนมีระบบดูเอกสาร\n\nให้เจ้าของกดส่งใหม่อีกครั้ง"); return; }
+    const recs = (s.records || []).map(({ fp, project, ...r }) => r);
+    if (kind === "or") {
+      const approverName = s.status === "approved" ? s.decidedByName : (canDecide ? profile.nameTH?.trim() || currentUser?.name || "" : "");
+      const signs = s.status === "approved" ? (s.signatures?.length ? s.signatures : [s.signature].filter(Boolean)) : (canDecide ? sigs : []);
+      const ok = signs.length && approverName;
+      setDoc_({ kind, filename: `OR_${s.ownerName}_${s.from}.docx`, request: {
+        preview: true, profile: s.profile,
+        approvals: ok ? [{ signatures: signs, name: approverName }] : [],
+        records: recs.map((r) => (ok && examinerMatches(r.examiner, approverName) ? { ...r, approvalIdx: 0 } : r)),
+      } });
+    } else {
+      const m = parseInt(s.to.slice(5, 7)) - 1;
+      setDoc_({ kind, filename: `OT_${s.ownerName}_${s.to.slice(0, 7)}.xlsx`, request: {
+        profile: { ...s.profile, periodStart: s.from, periodEnd: s.to, periodMonth: MONTH_TH[m] },
+        records: recs, periodMonth: s.to.slice(0, 7),
+      } });
+    }
+  }
   const canDecide = mode === "approver" && s.status === "pending" && !self;
 
   async function decide(status) {
@@ -395,6 +428,16 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
       </div>
       {s.note && <div style={{ fontSize: 13, background: c.borderSoft, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>หมายเหตุ: {s.note}</div>}
       {s.comment && <div style={{ fontSize: 13, background: c.borderSoft, color: c.danger, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>เหตุผลที่ตีกลับ: {s.comment}</div>}
+      <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+        <button onClick={() => openDoc("or")} style={st.btn}>ดูใบ OR</button>
+        <button onClick={() => openDoc("cover")} style={st.btn}>ดูหน้าปก</button>
+        {canDecide && <span style={{ fontSize: 12, color: c.text500, alignSelf: "center" }}>ใบ OR แสดงลายเซ็นของคุณให้ดูก่อนอนุมัติ</span>}
+      </div>
+      {doc_ && (
+        <Suspense fallback={null}>
+          <OTDocPreview c={c} kind={doc_.kind} request={doc_.request} filename={doc_.filename} onClose={() => setDoc_(null)}/>
+        </Suspense>
+      )}
       <div style={{ maxHeight: 320, overflow: "auto", marginBottom: 8 }}><RecordTable c={c} rows={s.records || []}/></div>
       {(() => {
         const who = s.status === "pending" ? (profile.nameTH?.trim() || currentUser?.name || "") : s.decidedByName;
