@@ -539,8 +539,10 @@ export default function App({ currentUser, onSignOut }) {
       // ลองอ่านแบบปกติก่อน ถ้าไม่เจอชื่อโครงการ ให้ข้าม header แถวแรก
       let rows = XLSX.utils.sheet_to_json(ws, { defval:"" });
       const hasThai = rows.length>0 && rows[0]["ชื่อโครงการ"]!==undefined;
+      // ไฟล์ NetSuite (Projects*.xlsx) หัวตารางอยู่แถวแรกอยู่แล้ว — ไม่ต้องข้าม
+      const hasNetSuite = rows.length>0 && (rows[0]["Project Full Name"]!==undefined || rows[0]["Project ID"]!==undefined);
       const hasSkipHeader = rows.length>0 && rows[0]["ลำดับที่"]==="ลำดับที่";
-      if (!hasThai || hasSkipHeader) {
+      if ((!hasThai && !hasNetSuite) || hasSkipHeader) {
         rows = XLSX.utils.sheet_to_json(ws, { defval:"", range:1 });
       }
       // map columns from PMA file
@@ -560,18 +562,20 @@ export default function App({ currentUser, onSignOut }) {
         const contractRaw = String(r["ระบบขายขาด/เช่า"]||"").trim();
         const contractType = contractRaw.includes("เช่่า")||contractRaw.includes("เช่า") ? "เช่า"
           : contractRaw.includes("ขายขาด") ? "ขายขาด" : contractRaw||"";
-        const warrantyEnd  = fmtDate(r["วันสิ้นสุดระยะประกันของโครงการ"]);
-        const contractStart= fmtDate(r["วันเริ่มต้นระยะประกันของโครงการ"]);
+        const warrantyEnd  = fmtDate(isPMA ? r["วันสิ้นสุดระยะประกันของโครงการ"] : r["Contract End Date"]);
+        const contractStart= fmtDate(isPMA ? r["วันเริ่มต้นระยะประกันของโครงการ"] : r["Contract Start Date"]);
+        const clean = v => String(v||"").replace(/\u00a0/g," ").replace(/\s+/g," ").trim();
         return {
           key: i,
-          code:          String(isPMA ? (r["เลขที่โครงการ"]||"") : (r["Project ID"]||"")).trim(),
-          name:          String(isPMA ? (r["ชื่อโครงการ"]||"") : (r["Project Full Name"]||r["Ref. Code"]||"")).trim(),
-          customer:      String(isPMA ? (r["ลูกค้า"]||"") : "").trim(),
+          code:          clean(isPMA ? r["เลขที่โครงการ"] : r["Project ID"]),
+          name:          clean(isPMA ? r["ชื่อโครงการ"] : (r["Project Full Name"]||r["Ref. Code"])),
+          // NetSuite: "C-0000446 บริษัท ..." → ตัดรหัสลูกค้าออก
+          customer:      clean(isPMA ? r["ลูกค้า"] : r["Lead/Customer"]).replace(/^[A-Z]-\d+\s+/, ""),
           contractType,
           contractStart,
           warrantyEnd,
           leaseEnd:      contractType==="เช่า" ? warrantyEnd : null,
-          projectStatus: String(r["สถานะของโครงการ"]||"").trim(),
+          projectStatus: clean(isPMA ? r["สถานะของโครงการ"] : r["Status"]),
         };
       }).filter(r => r.name);
       setImportRows(mapped);
