@@ -111,8 +111,7 @@ service cloud.firestore {
                                     && request.resource.data.createdBy == request.auth.uid;
       allow delete: if isApproved() && resource.data.createdBy == request.auth.uid;
     }
-    // โปรไฟล์ OT (มีลายเซ็น): อ่าน/เขียนได้เฉพาะเจ้าของ
-    // ชุด OT ที่ส่งให้หัวหน้าตรวจ — เจ้าของส่ง/ยกเลิก, admin/dev อนุมัติหรือตีกลับ (ห้ามอนุมัติของตัวเอง)
+    // ชุด OT ที่ส่งให้หัวหน้าตรวจ — เจ้าของส่ง/ยกเลิก, ผู้อนุมัติอนุมัติหรือตีกลับ (ห้ามอนุมัติของตัวเอง)
     match /otSubmissions/{id} {
       allow read:   if isApproved() && (resource.data.ownerUid == request.auth.uid || isOTApprover());
       allow create: if isApproved() && request.resource.data.ownerUid == request.auth.uid
@@ -125,6 +124,7 @@ service cloud.firestore {
                                            .hasOnly(["status","comment","decidedAt","decidedByUid","decidedByName","signature"]);
       allow delete: if isApproved() && resource.data.ownerUid == request.auth.uid;
     }
+    // โปรไฟล์ OT (มีลายเซ็น): อ่าน/เขียนได้เฉพาะเจ้าของ
     // dev แก้ได้เฉพาะชื่อภาษาไทยให้คนอื่น (อ่านไม่ได้ ลายเซ็นยังเป็นของเจ้าของคนเดียว)
     match /otProfiles/{uid} {
       allow read, write: if isLoggedIn() && request.auth.uid == uid;
@@ -193,7 +193,7 @@ service cloud.firestore {
     }
 
     // ── ค่าตั้งของระบบ (เช่น target หุ่นยนต์ของสไลด์รายสัปดาห์) ──
-    // ยกเว้น otApproval (รายชื่อผู้อนุมัติ OT) แก้ได้เฉพาะ admin/dev
+    // ทุกคนที่อนุมัติแล้วอ่านและแก้ได้ ยกเว้น otApproval (รายชื่อผู้อนุมัติ OT) แก้ได้เฉพาะ admin/dev
     match /settings/{id} {
       allow read: if isApproved();
       allow write: if isApproved() && (id != "otApproval" || isAdminOrDev());
