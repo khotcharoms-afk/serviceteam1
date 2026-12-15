@@ -120,7 +120,7 @@ function parseSignatures(list) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).end();
-  const { record, records, profile = {} } = req.body || {};
+  const { record, records, profile = {}, approvals = [] } = req.body || {};
   const all = (records || (record ? [record] : [])).slice()
     .sort((a, b) => `${a.dateIn || ""} ${a.timeIn || ""}`.localeCompare(`${b.dateIn || ""} ${b.timeIn || ""}`));
   if (!all.length) return res.status(400).json({ error: "No records" });
@@ -141,12 +141,40 @@ export default async function handler(req, res) {
       zip.file(`word/media/orsig${i + 1}.png`, s.buf);
       relAdd += `<Relationship Id="rIdOrSig${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/orsig${i + 1}.png"/>`;
     });
+    // ลายเซ็นหัวหน้าที่อนุมัติ (ช่องผู้ตรวจสอบการเข้าทำงาน)
+    const apvSigs = approvals.map((a) => parseSignatures([a?.signature])[0] || null);
+    apvSigs.forEach((s, i) => {
+      if (!s) return;
+      zip.file(`word/media/orapv${i + 1}.png`, s.buf);
+      relAdd += `<Relationship Id="rIdOrApv${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/orapv${i + 1}.png"/>`;
+    });
+    // ต้นแบบรูปลายเซ็น (run ที่มี OR_SIGNATURE) ไว้คัดลอกไปวางช่องผู้ตรวจสอบ
+    const sigRunMatch = pageTpl.match(/<w:r>(?:(?!<w:r>)[\s\S])*?name="OR_SIGNATURE"[\s\S]*?<\/w:r>/);
+    // ตำแหน่งวางลายเซ็นหัวหน้า: ต้นย่อหน้า "ลงชื่อ" ก่อนชื่อผู้ตรวจสอบ
+    const exIdx = pageTpl.indexOf("{{examiner}}");
+    const exSign = exIdx > 0 ? pageTpl.lastIndexOf("ลงชื่อ", exIdx) : -1;
+    const exP = exSign > 0 ? Math.max(pageTpl.lastIndexOf("<w:p ", exSign), pageTpl.lastIndexOf("<w:p>", exSign)) : -1;
+    const apvPos = exP >= 0 ? pageTpl.indexOf("</w:pPr>", exP) + "</w:pPr>".length : -1;
     rels = rels.replace("</Relationships>", relAdd + "</Relationships>");
     zip.file("word/_rels/document.xml.rels", rels);
 
     let docPrId = 1000;
     const pages = all.map((r, i) => {
-      let x = fill(pageTpl, buildData(r, profile));
+      const ai = Number.isInteger(r.approvalIdx) ? r.approvalIdx : -1;
+      const apv = ai >= 0 ? apvSigs[ai] : null;
+      const data = buildData(r, profile);
+      if (apv && clean(approvals[ai]?.name)) data.examiner = clean(approvals[ai].name);
+      let tpl = pageTpl;
+      if (apv && sigRunMatch && apvPos > 0) {
+        const run = sigRunMatch[0]
+          .replace('r:embed="rIdSIGX"', `r:embed="rIdOrApv${ai + 1}"`)
+          .replace('name="OR_SIGNATURE"', 'name="OR_APPROVER_SIGNATURE"')
+          .replace(/(<wp:extent cx=")\d+(" cy=")\d+/, `$1${apv.cx}$2${apv.cy}`)
+          .replace(/(<a:ext cx=")\d+(" cy=")\d+/, `$1${apv.cx}$2${apv.cy}`)
+          .replace(/relativeHeight="\d+"/, 'relativeHeight="251761665"');
+        tpl = pageTpl.slice(0, apvPos) + run + pageTpl.slice(apvPos);
+      }
+      let x = fill(tpl, data);
       if (sigs.length) {
         const s = sigs[i % sigs.length];
         x = x.replace('r:embed="rIdSIGX"', `r:embed="rIdOrSig${(i % sigs.length) + 1}"`)
@@ -155,8 +183,10 @@ export default async function handler(req, res) {
              .replace(/(name="OR_SIGNATURE"[\s\S]*?<a:ext cx=")\d+(" cy=")\d+/, `$1${s.cx}$2${s.cy}`);
       }
       // unique drawing ids per page
+      const base = docPrId;
+      let pc = base;
       x = x.replace(/(<wp:docPr id=")\d+/g, (_, p) => p + (++docPrId))
-           .replace(/(<pic:cNvPr id=")\d+/g, (_, p) => p + docPrId);
+           .replace(/(<pic:cNvPr id=")\d+/g, (_, p) => p + (++pc));
       // page break before every page except the first (no empty paragraph at page top)
       if (i > 0) x = x.replace(/<w:p\b([^>]*)><w:pPr>/, "<w:p$1><w:pPr><w:pageBreakBefore/>");
       // tiny paragraph after the table (Word needs one; keeps last page from spilling)

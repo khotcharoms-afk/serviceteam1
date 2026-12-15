@@ -1390,13 +1390,13 @@ export default function App({ currentUser, onSignOut }) {
                   ไม่มีการแจ้งเตือน
                 </div>
               ):notifications.map(n=>(
-                <div key={n.id} onClick={()=>{ markNotifRead(n.id); setNotifOpen(false); if(n.type==="leave"){ setLeavePage(true); } else if(n.type==="onsite"){ setOnsitePage(true); } else if(n.type==="task"){ setTaskPage(true); } else if(n.caseId){ const c=cases.find(x=>x.id===n.caseId); if(c){ setDetailCase(c); }}}}
+                <div key={n.id} onClick={()=>{ markNotifRead(n.id); setNotifOpen(false); if(n.type==="leave"){ setLeavePage(true); } else if(n.type==="onsite"){ setOnsitePage(true); } else if(n.type==="task"){ setTaskPage(true); } else if(n.type==="ot-approval"){ try{ sessionStorage.setItem("ot-open-approval","1"); }catch{} closeAllPages(); setOtPage(true); } else if(n.caseId){ const c=cases.find(x=>x.id===n.caseId); if(c){ setDetailCase(c); }}}}
                   style={{ padding:"14px 18px",borderBottom:"1px solid var(--c-soft)",background:n.read?themeC.card:themeC.inkSoft,cursor:"pointer",transition:"background .15s" }}>
                   <div style={{ display:"flex",gap:10,alignItems:"flex-start" }}>
                     <div style={{ width:36,height:36,borderRadius:"50%",flexShrink:0,
                       background:themeC.borderSoft,color:themeC.text500,
                       display:"flex",alignItems:"center",justifyContent:"center" }}>
-                      <Icon name={n.type==="handover"?"inbox":n.type==="leave"?"leave":n.type==="onsite"?"pin":n.type==="task"?"board":"bell"} size={16}/>
+                      <Icon name={n.type==="handover"?"inbox":n.type==="leave"?"leave":n.type==="onsite"?"pin":n.type==="task"?"board":n.type==="ot-approval"?"clock":"bell"} size={16}/>
                     </div>
                     <div style={{ flex:1,minWidth:0 }}>
                       <div style={{ fontSize:14,fontWeight:n.read?400:700,color:themeC.text900,lineHeight:1.5 }}>
@@ -1406,6 +1406,8 @@ export default function App({ currentUser, onSignOut }) {
                           ? <>{n.message||`ใบลาของคุณได้รับการพิจารณาแล้ว`}</>
                           : n.type==="onsite"
                           ? <>{n.message||`รายการ Onsite อัปเดตแล้ว`}</>
+                          : n.type==="ot-approval"
+                          ? <>{n.message}</>
                           : n.type==="task"
                           ? <>{n.message||`มีงานใหม่มอบหมายให้คุณ`}</>
                           : <>มีผู้ใช้ใหม่: <span style={{ color:"#7c3aed",fontWeight:600 }}>{n.toName}</span></>}

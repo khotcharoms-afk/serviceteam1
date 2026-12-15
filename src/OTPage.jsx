@@ -5,6 +5,7 @@ import OTModal from "./OTModal.jsx";
 import { useTheme } from "./theme.js";
 import { ORSettingsPanel, ORMigrateModal, planMigration } from "./ORSettingsPanel.jsx";
 import { uiAlert, uiConfirm } from "./components/Dialogs.jsx";
+import { useOTSubmissions, isApprover, approvalOf, SubmitOTModal, ApprovalCenter, StatusBadge } from "./OTApproval.jsx";
 
 export default function OTPage({ onBack, projects, users, currentUser }) {
   const { c } = useTheme();
@@ -30,6 +31,28 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
   const [migratePlan, setMigratePlan] = useState(null);
   const [migrating, setMigrating] = useState(false);
   const uid = currentUser?.id || currentUser?.uid;
+  const approver = isApprover(currentUser);
+  const { mine: mySubs, all: allSubs } = useOTSubmissions(uid, approver);
+  const [showSubmit, setShowSubmit] = useState(false);
+  const [center, setCenter] = useState(() => {
+    try { if (sessionStorage.getItem("ot-open-approval")) { sessionStorage.removeItem("ot-open-approval"); return "auto"; } } catch {}
+    return null;
+  });
+  const centerMode = center === "auto" ? (approver ? "approver" : "mine") : center;
+  const pendingForMe = allSubs.filter(s => s.status === "pending" && s.ownerUid !== uid).length;
+
+  // แนบลายเซ็นหัวหน้าให้รายการที่อนุมัติแล้ว (และไม่ได้แก้หลังอนุมัติ) ตอน Export ใบ OR
+  function withApprovals(list) {
+    const approvals = [];
+    const idx = {};
+    const out = list.map(r => {
+      const a = approvalOf(r, mySubs);
+      if (a?.status !== "approved" || !a.sub.signature) return r;
+      if (idx[a.sub.id] === undefined) { idx[a.sub.id] = approvals.length; approvals.push({ signature: a.sub.signature, name: a.sub.decidedByName || "" }); }
+      return { ...r, approvalIdx: idx[a.sub.id] };
+    });
+    return { records: out, approvals };
+  }
 
   useEffect(() => onSnapshot(doc(db,"settings","orProjects"),
     d => setOrCfg(d.exists() ? (d.data().projects || null) : null), () => {}), []);
@@ -176,7 +199,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
       const res = await fetch("/api/generate-or", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ record: r, profile }),
+        body: JSON.stringify({ ...withApprovals([r]), profile }),
       });
       if (!res.ok) { const t = await res.text(); throw new Error(t); }
       const blob = await res.blob();
@@ -236,7 +259,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
       const res = await fetch("/api/generate-or", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ records: exportRecords, profile }),
+        body: JSON.stringify({ ...withApprovals(exportRecords), profile }),
       });
       if (!res.ok) { const t = await res.text(); throw new Error(t); }
       const blob = await res.blob();
@@ -307,6 +330,13 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
           {canEditORSettings && !isMobile && (
             <button onClick={()=>setShowORSettings(v=>!v)} style={btnGhost}>ตั้งค่าใบ OR</button>
           )}
+          {approver && (
+            <button onClick={()=>setCenter("approver")} style={{ ...btnOutline, color:pendingForMe?c.ink:c.text900, borderColor:pendingForMe?c.ink:c.border }}>
+              {isMobile?"อนุมัติ":"อนุมัติ OT"}{pendingForMe ? ` (${pendingForMe})` : ""}
+            </button>
+          )}
+          <button onClick={()=>setCenter("mine")} style={btnGhost}>{isMobile?"ที่ส่ง":"OT ที่ส่งตรวจ"}</button>
+          <button onClick={()=>setShowSubmit(true)} style={btnOutline}>{isMobile?"ส่งตรวจ":"ส่งหัวหน้าตรวจ"}</button>
           <button onClick={exportAllOR} style={btnOutline}>{isMobile?"ใบ OR":"Export ใบ OR"}</button>
           <button onClick={exportExcel} style={btnOutline}>{isMobile?"Excel":"Export หน้าปก Excel"}</button>
           <button onClick={()=>{ setEditRecord(null); setShowModal(true); }} style={btnPrimary}>+ บันทึก OT</button>
@@ -413,6 +443,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
             {filtered.map((r,i) => {
               const proj = projects.find(p=>p.id===r.projectId);
               const projName = r.orProjectName || proj?.name || r.projectName || "";
+              const apv = approvalOf(r, mySubs);
               return (
                 <div key={r.id} style={{ padding:isMobile?12:16,display:"flex",gap:16,alignItems:"flex-start",
                   borderTop:i>0?`1px solid ${c.border}`:"none" }}>
@@ -437,7 +468,10 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
                   </div>
                   {/* ชั่วโมง + ปุ่ม */}
                   <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:8,flexShrink:0 }}>
-                    <span style={{ fontSize:14,fontWeight:600,color:c.ink }}>{r.hours} ชม.</span>
+                    <div style={{ display:"flex",alignItems:"center",gap:8 }}>
+                      {apv && <StatusBadge c={c} status={apv.status}/>}
+                      <span style={{ fontSize:14,fontWeight:600,color:c.ink }}>{r.hours} ชม.</span>
+                    </div>
                     <div style={{ display:"flex",gap:4 }}>
                       <button onClick={()=>exportOR(r)} title="Export ใบ OR ของรายการนี้" style={{ ...btnGhost,height:28,padding:"0 8px",fontSize:12 }}>ใบ OR</button>
                       <button onClick={()=>{ setEditRecord(r); setShowModal(true); }} style={{ ...btnGhost,height:28,padding:"0 8px",fontSize:12 }}>แก้ไข</button>
@@ -483,6 +517,8 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
                 ปรับข้อมูลเก่าในช่วงนี้ให้ตรงค่าตั้งใบ OR
               </button>
               <div style={{ fontSize:12,color:c.text500,marginTop:4 }}>แสดงรายการที่จะเปลี่ยนให้ดูก่อนยืนยัน</div>
+              {(() => { const l = ownRecords.filter(inRange); const n = l.filter(r => approvalOf(r, mySubs)?.status === "approved").length;
+                return l.length ? <div style={{ fontSize:12,color:n===l.length?c.ok:c.text500,marginTop:8 }}>มีลายเซ็นหัวหน้า {n}/{l.length} รายการ{n<l.length?" — รายการที่เหลือช่องผู้ตรวจสอบจะว่าง":""}</div> : null; })()}
               {!(profile.signatures||[]).length && (
                 <div style={{ marginTop:8,fontSize:12,color:c.warn }}>ยังไม่มีลายเซ็น — อัปโหลดได้ที่ โปรไฟล์ → ข้อมูล OT</div>
               )}
@@ -494,6 +530,15 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
       {migratePlan && (
         <ORMigrateModal plan={migratePlan} from={orDateFrom} to={orDateTo} running={migrating}
           onConfirm={runMigrate} onClose={()=>setMigratePlan(null)}/>
+      )}
+
+      {showSubmit && (
+        <SubmitOTModal c={c} records={ownRecords} profile={profile} currentUser={currentUser} users={users}
+          submissions={mySubs} onClose={()=>setShowSubmit(false)}/>
+      )}
+      {centerMode && (
+        <ApprovalCenter c={c} mode={centerMode} submissions={centerMode==="approver" ? allSubs : mySubs}
+          currentUser={currentUser} profile={profile} users={users} onClose={()=>setCenter(null)}/>
       )}
 
       {showModal && (
