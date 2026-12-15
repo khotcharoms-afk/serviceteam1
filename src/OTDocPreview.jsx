@@ -69,7 +69,7 @@ export default function OTDocPreview({ c, kind, request, filename, onClose }) {
             {state === "loading" ? "กำลังสร้างเอกสาร..." : state}
           </div>
         )}
-        <div style={{ zoom, display: state === "ok" ? "block" : "none", width: "fit-content", margin: "0 auto",
+        <div style={{ zoom, visibility: state === "ok" ? "visible" : "hidden", height: state === "ok" ? "auto" : 0, overflow: state === "ok" ? "visible" : "hidden", width: "fit-content", margin: "0 auto",
           background: kind === "or" ? "transparent" : "#fff", padding: kind === "or" ? 0 : 16 }}>
           <div ref={boxRef}/>
         </div>

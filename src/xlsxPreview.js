@@ -73,8 +73,9 @@ export async function renderXlsx(buffer, container) {
   }
 
   const widths = [], heights = [];
-  for (let c = 1; c <= maxC; c++) widths.push(ws.getColumn(c).hidden ? 0 : colPx(ws.getColumn(c).width));
-  for (let r = 1; r <= maxR; r++) heights.push(ws.getRow(r).hidden ? 0 : rowPx(ws.getRow(r).height));
+  const defW = ws.properties?.defaultColWidth, defH = ws.properties?.defaultRowHeight;
+  for (let c = 1; c <= maxC; c++) widths.push(ws.getColumn(c).hidden ? 0 : colPx(ws.getColumn(c).width || defW));
+  for (let r = 1; r <= maxR; r++) heights.push(ws.getRow(r).hidden ? 0 : rowPx(ws.getRow(r).height || defH));
   const totalW = widths.reduce((a, b) => a + b, 0);
   const totalH = heights.reduce((a, b) => a + b, 0);
 
@@ -116,9 +117,16 @@ export async function renderXlsx(buffer, container) {
   }
   html += "</table>";
 
+  // วางตารางก่อน แล้ววัดตำแหน่งแถวจริงในหน้าเว็บ (แถวอาจสูงกว่าใน Excel เพราะฟอนต์) เพื่อให้รูปอยู่ตรงแถวเดียวกับใน Excel
+  container.innerHTML = `<div style="position:relative;width:${totalW}px">${html}</div>`;
+  const wrap = container.firstChild;
+  const trs = wrap.querySelectorAll("tr");
+  const rowTop = (i) => (trs[i] ? trs[i].offsetTop : (trs.length ? trs[trs.length - 1].offsetTop + trs[trs.length - 1].offsetHeight : 0));
+  const rowH = (i) => (trs[i] ? trs[i].offsetHeight : heights[i] || 0);
+
   // รูปลอย (ลายเซ็น ฯลฯ)
   const offX = (col) => { const i = Math.floor(col); return widths.slice(0, i).reduce((a, b) => a + b, 0) + (col - i) * (widths[i] || 0); };
-  const offY = (row) => { const i = Math.floor(row); return heights.slice(0, i).reduce((a, b) => a + b, 0) + (row - i) * (heights[i] || 0); };
+  const offY = (row) => { const i = Math.floor(row); return rowTop(i) + (row - i) * rowH(i); };
   let imgs = "";
   for (const im of ws.getImages()) {
     const media = wb.getImage(Number(im.imageId));
@@ -128,16 +136,16 @@ export async function renderXlsx(buffer, container) {
     if (!b64) continue;
     const tl = im.range.tl, br = im.range.br;
     const x = offX(tl.nativeCol + (tl.nativeColOff || 0) / 9525 / (widths[tl.nativeCol] || 1));
-    const y = offY(tl.nativeRow + (tl.nativeRowOff || 0) / 9525 / (heights[tl.nativeRow] || 1));
+    const y = offY(tl.nativeRow + (tl.nativeRowOff || 0) / 9525 / (rowH(tl.nativeRow) || 1));
     let w = im.range.ext?.width, h = im.range.ext?.height;
     if ((!w || !h) && br) {
       w = offX(br.nativeCol + (br.nativeColOff || 0) / 9525 / (widths[br.nativeCol] || 1)) - x;
-      h = offY(br.nativeRow + (br.nativeRowOff || 0) / 9525 / (heights[br.nativeRow] || 1)) - y;
+      h = offY(br.nativeRow + (br.nativeRowOff || 0) / 9525 / (rowH(br.nativeRow) || 1)) - y;
     }
     const src = /^data:/.test(b64) ? b64 : `data:image/${ext};base64,${b64}`;
     imgs += `<img src="${src}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px">`;
   }
 
-  container.innerHTML = `<div style="position:relative;width:${totalW}px;height:${totalH}px">${html}${imgs}</div>`;
-  return { width: totalW, height: totalH };
+  wrap.insertAdjacentHTML("beforeend", imgs);
+  return { width: totalW, height: wrap.offsetHeight || totalH };
 }
