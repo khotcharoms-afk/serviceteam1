@@ -35,6 +35,9 @@ export function examinerMatches(examiner, approverName) {
   return !!a && !!b && a === b;
 }
 
+// ผู้อนุมัติต้องมีลายเซ็นอย่างน้อยกี่แบบ (ใบ OR สลับใช้ทีละแบบ)
+export const MIN_APPROVER_SIGS = 3;
+
 const sigSrc = (s) => (typeof s === "string" ? s : s?.data) || "";
 
 // รอบเบิกตั้งต้น: 16 เดือนก่อน → 15 เดือนนี้ (ถ้าวันนี้เลยวันที่ 15 ไปแล้ว ใช้รอบที่จบ 15 เดือนหน้า)
@@ -337,7 +340,7 @@ function ApproverSettings({ c, st, users, approverUids }) {
 
 function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, onBack }) {
   const sigs = (profile.signatures || []).map(sigSrc).filter(Boolean);
-  const [sigIdx, setSigIdx] = useState(0);
+  const enoughSigs = sigs.length >= MIN_APPROVER_SIGS;
   const [busy, setBusy] = useState(false);
   const self = s.ownerUid === uid;
   const canDecide = mode === "approver" && s.status === "pending" && !self;
@@ -348,8 +351,8 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
       const t = await uiPrompt("ตีกลับ OT ชุดนี้\n\nเหตุผล/สิ่งที่ต้องแก้ (เจ้าของจะเห็นข้อความนี้)");
       if (t === null) return;
       comment = t;
-    } else if (!sigs.length) {
-      uiAlert("ยังไม่มีลายเซ็นของคุณ\n\nอัปโหลดลายเซ็นได้ที่ โปรไฟล์ → ข้อมูล OT ก่อนอนุมัติ");
+    } else if (!enoughSigs) {
+      uiAlert(`ต้องมีลายเซ็นอย่างน้อย ${MIN_APPROVER_SIGS} แบบ (ตอนนี้มี ${sigs.length})\n\nอัปโหลดเพิ่มได้ที่ โปรไฟล์ → ข้อมูล OT — ระบบจะสลับลายเซ็นในแต่ละหน้าของใบ OR`);
       return;
     }
     setBusy(true);
@@ -357,7 +360,7 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
       const name = profile.nameTH?.trim() || currentUser?.name || "";
       await updateDoc(doc(db, "otSubmissions", s.id), {
         status, comment, decidedAt: new Date().toISOString(), decidedByUid: uid, decidedByName: name,
-        ...(status === "approved" ? { signature: sigs[sigIdx] || sigs[0] } : { signature: "" }),
+        ...(status === "approved" ? { signature: sigs[0], signatures: sigs.slice(0, 6) } : { signature: "", signatures: [] }),
       });
       const owner = users.find((u) => u.id === s.ownerUid);
       const msg = status === "approved"
@@ -407,32 +410,36 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
 
       {s.status === "approved" && s.signature && (
         <div style={{ fontSize: 12, color: c.text500, marginBottom: 16 }}>
-          ลายเซ็นที่ใช้
-          <div style={{ marginTop: 6, background: "#fff", border: `1px solid ${c.border}`, borderRadius: 8, padding: 8, display: "inline-block", marginLeft: 8, verticalAlign: "middle" }}>
-            <img src={s.signature} alt="ลายเซ็น" style={{ height: 40, display: "block" }}/>
+          ลายเซ็นที่ใช้ (สลับกันแต่ละหน้า)
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+            {(s.signatures?.length ? s.signatures : [s.signature]).map((src, i) => (
+              <div key={i} style={{ background: "#fff", border: `1px solid ${c.border}`, borderRadius: 8, padding: 6 }}>
+                <img src={src} alt={`ลายเซ็น ${i + 1}`} style={{ height: 36, display: "block" }}/>
+              </div>
+            ))}
           </div>
         </div>
       )}
 
       {canDecide && (
         <>
-          <label style={st.lbl}>ลายเซ็นที่จะใส่ในใบ OR</label>
-          {sigs.length ? (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
-              {sigs.map((src, i) => (
-                <button key={i} onClick={() => setSigIdx(i)} style={{ background: "#fff", borderRadius: 8, padding: 6, cursor: "pointer",
-                  border: `2px solid ${i === sigIdx ? c.ink : c.border}` }}>
+          <label style={st.lbl}>ลายเซ็นของคุณ — ใบ OR จะสลับใช้ทีละแบบในแต่ละหน้า</label>
+          {sigs.length > 0 && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              {sigs.slice(0, 6).map((src, i) => (
+                <div key={i} style={{ background: "#fff", borderRadius: 8, padding: 6, border: `1px solid ${c.border}` }}>
                   <img src={src} alt={`ลายเซ็น ${i + 1}`} style={{ height: 40, display: "block" }}/>
-                </button>
+                </div>
               ))}
             </div>
-          ) : (
-            <div style={{ fontSize: 13, color: c.warn, marginBottom: 20 }}>ยังไม่มีลายเซ็น — อัปโหลดได้ที่ โปรไฟล์ → ข้อมูล OT</div>
           )}
+          <div style={{ fontSize: 13, color: enoughSigs ? c.text500 : c.warn, marginBottom: 20 }}>
+            {enoughSigs ? `${sigs.length} แบบ` : `ต้องมีลายเซ็นอย่างน้อย ${MIN_APPROVER_SIGS} แบบ (ตอนนี้มี ${sigs.length}) — อัปโหลดเพิ่มได้ที่ โปรไฟล์ → ข้อมูล OT`}
+          </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
             <button onClick={() => decide("rejected")} disabled={busy} style={st.btnDanger}>ตีกลับ</button>
-            <button onClick={() => decide("approved")} disabled={busy || !sigs.length}
-              style={{ ...st.btnPrimary, opacity: busy || !sigs.length ? 0.6 : 1 }}>{busy ? "กำลังบันทึก..." : "อนุมัติและเซ็น"}</button>
+            <button onClick={() => decide("approved")} disabled={busy || !enoughSigs}
+              style={{ ...st.btnPrimary, opacity: busy || !enoughSigs ? 0.6 : 1 }}>{busy ? "กำลังบันทึก..." : "อนุมัติและเซ็น"}</button>
           </div>
         </>
       )}

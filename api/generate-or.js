@@ -142,12 +142,13 @@ export default async function handler(req, res) {
       relAdd += `<Relationship Id="rIdOrSig${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/orsig${i + 1}.png"/>`;
     });
     // ลายเซ็นหัวหน้าที่อนุมัติ (ช่องผู้ตรวจสอบการเข้าทำงาน)
-    const apvSigs = approvals.map((a) => parseSignatures([a?.signature])[0] || null);
-    apvSigs.forEach((s, i) => {
-      if (!s) return;
-      zip.file(`word/media/orapv${i + 1}.png`, s.buf);
-      relAdd += `<Relationship Id="rIdOrApv${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/orapv${i + 1}.png"/>`;
-    });
+    // แต่ละชุดที่อนุมัติมีลายเซ็นหลายแบบ — สลับใช้ทีละแบบในแต่ละหน้า
+    const apvSigs = approvals.map((a) => parseSignatures(a?.signatures || (a?.signature ? [a.signature] : [])));
+    apvSigs.forEach((list, i) => list.forEach((s, j) => {
+      zip.file(`word/media/orapv${i + 1}_${j + 1}.png`, s.buf);
+      relAdd += `<Relationship Id="rIdOrApv${i + 1}_${j + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/orapv${i + 1}_${j + 1}.png"/>`;
+    }));
+    const apvUse = approvals.map(() => 0);
     // ต้นแบบรูปลายเซ็น (run ที่มี OR_SIGNATURE) ไว้คัดลอกไปวางช่องผู้ตรวจสอบ
     const sigRunMatch = pageTpl.match(/<w:r>(?:(?!<w:r>)[\s\S])*?name="OR_SIGNATURE"[\s\S]*?<\/w:r>/);
     // ตำแหน่งวางลายเซ็นหัวหน้า: ต้นย่อหน้า "ลงชื่อ" ก่อนชื่อผู้ตรวจสอบ
@@ -161,12 +162,14 @@ export default async function handler(req, res) {
     let docPrId = 1000;
     const pages = all.map((r, i) => {
       const ai = Number.isInteger(r.approvalIdx) ? r.approvalIdx : -1;
-      const apv = ai >= 0 ? apvSigs[ai] : null;
+      const apvList = ai >= 0 ? (apvSigs[ai] || []) : [];
+      const aj = apvList.length ? apvUse[ai]++ % apvList.length : -1;
+      const apv = aj >= 0 ? apvList[aj] : null;
       const data = buildData(r, profile);
       let tpl = pageTpl;
       if (apv && sigRunMatch && apvPos > 0) {
         const run = sigRunMatch[0]
-          .replace('r:embed="rIdSIGX"', `r:embed="rIdOrApv${ai + 1}"`)
+          .replace('r:embed="rIdSIGX"', `r:embed="rIdOrApv${ai + 1}_${aj + 1}"`)
           .replace('name="OR_SIGNATURE"', 'name="OR_APPROVER_SIGNATURE"')
           .replace(/(<wp:extent cx=")\d+(" cy=")\d+/, `$1${apv.cx}$2${apv.cy}`)
           .replace(/(<a:ext cx=")\d+(" cy=")\d+/, `$1${apv.cx}$2${apv.cy}`)

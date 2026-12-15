@@ -49,7 +49,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
     const out = list.map(r => {
       const a = approvalOf(r, mySubs);
       if (a?.status !== "approved" || !a.sub.signature || !examinerMatches(r.examiner, a.sub.decidedByName)) return r;
-      if (idx[a.sub.id] === undefined) { idx[a.sub.id] = approvals.length; approvals.push({ signature: a.sub.signature, name: a.sub.decidedByName || "" }); }
+      if (idx[a.sub.id] === undefined) { idx[a.sub.id] = approvals.length; approvals.push({ signatures: a.sub.signatures?.length ? a.sub.signatures : [a.sub.signature], name: a.sub.decidedByName || "" }); }
       return { ...r, approvalIdx: idx[a.sub.id] };
     });
     return { records: out, approvals };
