@@ -163,7 +163,6 @@ export default async function handler(req, res) {
       const ai = Number.isInteger(r.approvalIdx) ? r.approvalIdx : -1;
       const apv = ai >= 0 ? apvSigs[ai] : null;
       const data = buildData(r, profile);
-      if (apv && clean(approvals[ai]?.name)) data.examiner = clean(approvals[ai].name);
       let tpl = pageTpl;
       if (apv && sigRunMatch && apvPos > 0) {
         const run = sigRunMatch[0]

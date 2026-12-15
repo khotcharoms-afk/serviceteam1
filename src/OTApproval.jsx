@@ -27,6 +27,14 @@ export function fingerprint(r) {
     .map((v) => String(v ?? "").trim()).join("|");
 }
 
+// ชื่อผู้ตรวจสอบตรงกับผู้อนุมัติไหม — ตัดคำนำหน้า แล้วเทียบชื่อต้น (ไม่สนนามสกุลที่สะกดต่างกัน)
+const nameKey = (n) => String(n || "").trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|คุณ|mr\.?|mrs\.?|ms\.?|miss)\s*/i, "")
+  .split(/\s+/)[0].toLowerCase();
+export function examinerMatches(examiner, approverName) {
+  const a = nameKey(examiner), b = nameKey(approverName);
+  return !!a && !!b && a === b;
+}
+
 const sigSrc = (s) => (typeof s === "string" ? s : s?.data) || "";
 
 // รอบเบิกตั้งต้น: 16 เดือนก่อน → 15 เดือนนี้ (ถ้าวันนี้เลยวันที่ 15 ไปแล้ว ใช้รอบที่จบ 15 เดือนหน้า)
@@ -143,6 +151,7 @@ function RecordTable({ rows, c }) {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 500 }}>{r.project || "ไม่ระบุโครงการ"}</div>
             {r.desc && <div style={{ fontSize: 12, color: c.text500, marginTop: 2, lineHeight: 1.5 }}>{r.desc}</div>}
+            {r.examiner && <div style={{ fontSize: 12, color: c.text400, marginTop: 2 }}>ผู้ตรวจสอบ {r.examiner}</div>}
           </div>
           <div style={{ fontWeight: 600, color: c.ink, whiteSpace: "nowrap" }}>{r.hours} ชม.</div>
         </div>
@@ -172,7 +181,7 @@ export function SubmitOTModal({ c, records, profile, currentUser, users, submiss
       const ownerName = profile.nameTH?.trim() || currentUser?.name || "";
       await setDoc(doc(db, "otSubmissions", id), {
         ownerUid: uid, ownerName, from: range.from, to: range.to, note: note.trim(),
-        records: list.map((r) => ({ id: r.id, fp: fingerprint(r), dateIn: r.dateIn || "", timeIn: r.timeIn || "",
+        records: list.map((r) => ({ id: r.id, fp: fingerprint(r), examiner: r.examiner || "", dateIn: r.dateIn || "", timeIn: r.timeIn || "",
           timeOut: r.timeOut || "", hours: Number(r.hours) || 0, project: r.orProjectName || r.projectName || "",
           location: r.location || "", desc: r.desc || "" })),
         totalHours: total, status: "pending", submittedAt: new Date().toISOString(),
@@ -383,7 +392,18 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
       </div>
       {s.note && <div style={{ fontSize: 13, background: c.borderSoft, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>หมายเหตุ: {s.note}</div>}
       {s.comment && <div style={{ fontSize: 13, background: c.borderSoft, color: c.danger, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>เหตุผลที่ตีกลับ: {s.comment}</div>}
-      <div style={{ maxHeight: 320, overflow: "auto", marginBottom: 16 }}><RecordTable c={c} rows={s.records || []}/></div>
+      <div style={{ maxHeight: 320, overflow: "auto", marginBottom: 8 }}><RecordTable c={c} rows={s.records || []}/></div>
+      {(() => {
+        const who = s.status === "pending" ? (profile.nameTH?.trim() || currentUser?.name || "") : s.decidedByName;
+        if (s.status === "rejected" || (s.status === "pending" && !canDecide)) return null;
+        const n = (s.records || []).filter((r) => examinerMatches(r.examiner, who)).length;
+        return (
+          <div style={{ fontSize: 12, color: n ? c.text500 : c.warn, marginBottom: 16, lineHeight: 1.5 }}>
+            ลายเซ็นจะขึ้นในใบ OR เฉพาะรายการที่ผู้ตรวจสอบเป็นชื่อ {who || "-"}: {n}/{s.records?.length || 0} รายการ
+            {!n && " — ตรวจว่าชื่อไทยในโปรไฟล์ OT ของผู้อนุมัติตรงกับชื่อผู้ตรวจสอบในรายการ"}
+          </div>
+        );
+      })()}
 
       {s.status === "approved" && s.signature && (
         <div style={{ fontSize: 12, color: c.text500, marginBottom: 16 }}>

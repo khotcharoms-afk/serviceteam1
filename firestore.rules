@@ -125,8 +125,11 @@ service cloud.firestore {
                                            .hasOnly(["status","comment","decidedAt","decidedByUid","decidedByName","signature"]);
       allow delete: if isApproved() && resource.data.ownerUid == request.auth.uid;
     }
+    // dev แก้ได้เฉพาะชื่อภาษาไทยให้คนอื่น (อ่านไม่ได้ ลายเซ็นยังเป็นของเจ้าของคนเดียว)
     match /otProfiles/{uid} {
       allow read, write: if isLoggedIn() && request.auth.uid == uid;
+      allow create: if isDev() && request.resource.data.keys().hasOnly(["nameTH","updatedAt"]);
+      allow update: if isDev() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["nameTH","updatedAt"]);
     }
     match /leaves/{id} {
       allow read: if isApproved();

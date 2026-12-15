@@ -5,7 +5,7 @@ import OTModal from "./OTModal.jsx";
 import { useTheme } from "./theme.js";
 import { ORSettingsPanel, ORMigrateModal, planMigration } from "./ORSettingsPanel.jsx";
 import { uiAlert, uiConfirm } from "./components/Dialogs.jsx";
-import { useOTSubmissions, useOTApprovers, isApprover, approvalOf, SubmitOTModal, ApprovalCenter, StatusBadge } from "./OTApproval.jsx";
+import { useOTSubmissions, useOTApprovers, isApprover, approvalOf, examinerMatches, SubmitOTModal, ApprovalCenter, StatusBadge } from "./OTApproval.jsx";
 
 export default function OTPage({ onBack, projects, users, currentUser }) {
   const { c } = useTheme();
@@ -48,7 +48,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
     const idx = {};
     const out = list.map(r => {
       const a = approvalOf(r, mySubs);
-      if (a?.status !== "approved" || !a.sub.signature) return r;
+      if (a?.status !== "approved" || !a.sub.signature || !examinerMatches(r.examiner, a.sub.decidedByName)) return r;
       if (idx[a.sub.id] === undefined) { idx[a.sub.id] = approvals.length; approvals.push({ signature: a.sub.signature, name: a.sub.decidedByName || "" }); }
       return { ...r, approvalIdx: idx[a.sub.id] };
     });
@@ -131,6 +131,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
     const uid = currentUser?.id || currentUser?.uid;
     const { signatures, ...rest } = profile; // ลายเซ็นแก้ที่หน้าโปรไฟล์เท่านั้น
     await setDoc(doc(db,"otProfiles",uid), { ...rest, updatedAt: new Date().toISOString() }, { merge:true });
+    if (rest.nameTH !== undefined) updateDoc(doc(db,"users",uid), { nameTH: rest.nameTH||"" }).catch(()=>{});
     setProfileSaving(false);
     setProfileSaved(true);
     setTimeout(() => setProfileSaved(false), 2000);
@@ -518,8 +519,8 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
                 ปรับข้อมูลเก่าในช่วงนี้ให้ตรงค่าตั้งใบ OR
               </button>
               <div style={{ fontSize:12,color:c.text500,marginTop:4 }}>แสดงรายการที่จะเปลี่ยนให้ดูก่อนยืนยัน</div>
-              {(() => { const l = ownRecords.filter(inRange); const n = l.filter(r => approvalOf(r, mySubs)?.status === "approved").length;
-                return l.length ? <div style={{ fontSize:12,color:n===l.length?c.ok:c.text500,marginTop:8 }}>มีลายเซ็นหัวหน้า {n}/{l.length} รายการ{n<l.length?" — รายการที่เหลือช่องผู้ตรวจสอบจะว่าง":""}</div> : null; })()}
+              {(() => { const l = ownRecords.filter(inRange); const n = withApprovals(l).records.filter(r => Number.isInteger(r.approvalIdx)).length;
+                return l.length ? <div style={{ fontSize:12,color:n===l.length?c.ok:c.text500,marginTop:8 }}>มีลายเซ็นหัวหน้า {n}/{l.length} รายการ{n<l.length?" — รายการที่เหลือ (ยังไม่อนุมัติ หรือผู้ตรวจสอบเป็นคนอื่น) ช่องลายเซ็นผู้ตรวจสอบจะว่าง":""}</div> : null; })()}
               {!(profile.signatures||[]).length && (
                 <div style={{ marginTop:8,fontSize:12,color:c.warn }}>ยังไม่มีลายเซ็น — อัปโหลดได้ที่ โปรไฟล์ → ข้อมูล OT</div>
               )}
