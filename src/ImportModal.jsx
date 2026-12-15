@@ -1,4 +1,5 @@
 import { useTheme } from "./theme.js";
+import { matchProject } from "./projectMatch.js";
 
 const tint = (hex, a = "22") => `${hex}${a}`;
 
@@ -143,14 +144,14 @@ export default function ImportModal({
             เลือกโครงการที่ต้องการ import — กดเลือกทั้งหมดหรือเลือกทีละรายการ
           </div>
           {(()=>{
-            const dupCount = importRows.filter(r=>
-              projects.some(p=>(p.name||"").trim().toLowerCase()===(r.name||"").trim().toLowerCase() ||
-                (r.code && (p.code||"").trim().toLowerCase()===(r.code||"").trim().toLowerCase()))
-            ).length;
-            return dupCount>0 && (
+            const ms = importRows.map(r=>matchProject(r, projects));
+            const dupCount = ms.filter(m=>m?.type==="dup").length;
+            const nearCount = ms.filter(m=>m?.type==="near").length;
+            return (dupCount>0 || nearCount>0) && (
               <div style={{ background:tint(c.red,"14"),border:`1px solid ${tint(c.red,"55")}`,borderRadius:8,
-                padding:"8px 12px",marginBottom:12,fontSize:12,color:c.red }}>
-                ⚠️ พบ {dupCount} รายการที่มีอยู่ในระบบแล้ว (ชื่อหรือรหัสโครงการตรงกัน)
+                padding:"8px 12px",marginBottom:12,fontSize:12,color:c.red,lineHeight:1.6 }}>
+                {dupCount>0 && <div>พบ {dupCount} รายการที่มีอยู่ในระบบแล้ว (รหัสตรงกัน หรือชื่อเหมือนกันต่างแค่ช่องว่าง/เครื่องหมาย) — ระบบจะข้ามให้</div>}
+                {nearCount>0 && <div style={{ color:c.orange }}>มี {nearCount} รายการชื่อใกล้เคียงกับโครงการเดิม — ดูชื่อเดิมใต้แต่ละรายการแล้วเลือกเอง</div>}
               </div>
             );
           })()}
@@ -167,11 +168,7 @@ export default function ImportModal({
             </button>
             <button onClick={()=>{
               const s={};
-              importRows.forEach(r=>{
-                const isDup=projects.some(p=>(p.name||"").trim().toLowerCase()===(r.name||"").trim().toLowerCase()||
-                  (r.code&&(p.code||"").trim().toLowerCase()===(r.code||"").trim().toLowerCase()));
-                s[r.key]=!isDup;
-              });
+              importRows.forEach(r=>{ s[r.key]=!matchProject(r, projects); });
               setImportSelected(s);
             }} style={{ background:tint(c.orange,"14"),border:`1px solid ${tint(c.orange,"55")}`,color:c.orange,
               borderRadius:7,padding:"5px 12px",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit" }}>
@@ -183,15 +180,14 @@ export default function ImportModal({
           </div>
           <div style={{ display:"flex",flexDirection:"column",gap:4,marginBottom:16 }}>
             {importRows.map(r => {
-              const isDup = projects.some(p=>
-                (p.name||"").trim().toLowerCase()===(r.name||"").trim().toLowerCase() ||
-                (r.code && (p.code||"").trim().toLowerCase()===(r.code||"").trim().toLowerCase())
-              );
+              const m = matchProject(r, projects);
+              const isDup = m?.type==="dup";
+              const isNear = m?.type==="near";
               return (
                 <label key={r.key} style={{ display:"flex",alignItems:"flex-start",gap:10,cursor:"pointer",
                   padding:"8px 10px",borderRadius:8,
-                  background:isDup?tint(c.red,"14"):importSelected[r.key]?tint(c.green,"14"):c.bg,
-                  border:`1px solid ${isDup?tint(c.red,"55"):importSelected[r.key]?tint(c.green,"55"):c.border}` }}>
+                  background:isDup?tint(c.red,"14"):isNear?tint(c.orange,"14"):importSelected[r.key]?tint(c.green,"14"):c.bg,
+                  border:`1px solid ${isDup?tint(c.red,"55"):isNear?tint(c.orange,"55"):importSelected[r.key]?tint(c.green,"55"):c.border}` }}>
                   <input type="checkbox" checked={!!importSelected[r.key]}
                     onChange={e=>setImportSelected(p=>({...p,[r.key]:e.target.checked}))}
                     style={{ marginTop:2,accentColor:c.green,flexShrink:0 }}/>
@@ -200,7 +196,14 @@ export default function ImportModal({
                       <span style={{ fontSize:13,fontWeight:600,color:isDup?c.red:c.text900 }}>{r.name}</span>
                       {isDup && <span style={{ fontSize:10,background:tint(c.red,"22"),color:c.red,
                         borderRadius:20,padding:"1px 7px",fontWeight:600 }}>มีอยู่แล้ว</span>}
+                      {isNear && <span style={{ fontSize:10,background:tint(c.orange,"22"),color:c.orange,
+                        borderRadius:20,padding:"1px 7px",fontWeight:600 }}>อาจซ้ำ</span>}
                     </div>
+                    {(isDup || isNear) && (
+                      <div style={{ fontSize:11,color:isDup?c.red:c.orange,marginTop:2 }}>
+                        {isDup ? (m.by==="code" ? "รหัสตรงกับ: " : "ตรงกับ: ") : "ใกล้เคียง: "}{m.project.name}
+                      </div>
+                    )}
                     <div style={{ display:"flex",gap:8,flexWrap:"wrap",marginTop:2 }}>
                       {r.code && <span style={{ fontSize:11,color:c.text500 }}>{r.code}</span>}
                       {r.customer && <span style={{ fontSize:11,color:c.text500 }}>{r.customer}</span>}
