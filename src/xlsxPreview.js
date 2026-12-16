@@ -14,10 +14,31 @@ function digitWidth(name, sizePt) {
 const fontCss = (name) => `${name ? `'${name.replace(/'/g, "")}',` : ""}'Angsana New','Tahoma','Noto Sans Thai',sans-serif`;
 const rowPx = (h) => Math.round((h || 15) * 4 / 3);
 
+// สีธีมของไฟล์ (ลำดับดัชนีแบบ Excel: lt1, dk1, lt2, dk2, accent1–6)
+let THEME = ["FFFFFF", "000000", "E7E6E6", "44546A", "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
+function loadTheme(wb) {
+  const xml = wb?._themes?.theme1;
+  if (!xml) return;
+  const get = (tag) => {
+    const m = new RegExp(`<a:${tag}>[\\s\\S]*?(?:srgbClr val="([0-9A-Fa-f]{6})"|lastClr="([0-9A-Fa-f]{6})")`).exec(xml);
+    return m ? (m[1] || m[2]).toUpperCase() : null;
+  };
+  const order = ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
+  THEME = order.map((t, i) => get(t) || THEME[i]);
+}
+function tintHex(hex, tint) {
+  if (!tint) return hex;
+  return hex.match(/../g).map((h) => {
+    const c = parseInt(h, 16);
+    const v = tint > 0 ? c + (255 - c) * tint : c * (1 + tint);
+    return Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0");
+  }).join("");
+}
 const argb = (c) => {
   const v = c?.argb;
-  if (!v || typeof v !== "string") return null;
-  return "#" + (v.length === 8 ? v.slice(2) : v);
+  if (v && typeof v === "string") return "#" + (v.length === 8 ? v.slice(2) : v);
+  if (c && Number.isInteger(c.theme) && THEME[c.theme]) return "#" + tintHex(THEME[c.theme], c.tint || 0);
+  return null;
 };
 
 const BORDER_W = { thin: 1, hair: 1, dotted: 1, dashed: 1, medium: 2, mediumDashed: 2, thick: 3, double: 3 };
@@ -53,6 +74,7 @@ export async function renderXlsx(buffer, container) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
   const ws = wb.worksheets[0];
+  loadTheme(wb);
   // ฟอนต์ปกติของไฟล์ (เซลล์ว่างไกลๆ ได้สไตล์ปกติ) → ใช้คำนวณความกว้างคอลัมน์
   const nf = ws.getCell(1000, 200).font || {};
   try { await document.fonts?.load(`${(nf.size || 11) * 4 / 3}px "${nf.name || "Calibri"}"`); } catch { /* ไม่มีฟอนต์ */ }
