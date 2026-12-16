@@ -143,6 +143,10 @@ function tabLine(parts, yMin) {
       x = stop;
     }
   }
+  // จัด baseline ทีละชิ้น (ชิ้นที่มี ☐ คนละฟอนต์ ทำให้ baseline ของแต่ละชิ้นไม่เท่ากัน)
+  const base = line.dataset.base;
+  delete line.dataset.base;
+  [...line.children].forEach((ch) => { ch.dataset.base = base; ch.style.top = "0"; });
   return line;
 }
 
@@ -151,8 +155,7 @@ function alignBaselines(page) {
   page.querySelectorAll("[data-base]").forEach((line) => {
     const want = parseFloat(line.dataset.base);
     const probe = el("span", { display: "inline-block", width: "0", height: "0", verticalAlign: "baseline" });
-    const host = line.dataset.flow ? line : (line.firstElementChild || line);
-    host.insertBefore(probe, host.firstChild);
+    line.insertBefore(probe, line.firstChild);
     const refTop = (line.offsetParent || page).getBoundingClientRect().top;
     const got = (probe.getBoundingClientRect().top - refTop) * 0.75 / (page._scale || 1);
     probe.remove();
