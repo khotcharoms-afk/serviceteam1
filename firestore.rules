@@ -121,7 +121,7 @@ service cloud.firestore {
                                       && request.resource.data.decidedByUid == request.auth.uid
                                       && request.resource.data.status in ["approved","rejected"]
                                       && request.resource.data.diff(resource.data).affectedKeys()
-                                           .hasOnly(["status","comment","decidedAt","decidedByUid","decidedByName","signature","signatures"]);
+                                           .hasOnly(["status","comment","decidedAt","decidedByUid","decidedByName","signature","signatures","fixIds","fixNotes"]);
       allow delete: if isApproved() && resource.data.ownerUid == request.auth.uid;
     }
     // โปรไฟล์ OT (มีลายเซ็น): อ่าน/เขียนได้เฉพาะเจ้าของ
