@@ -471,6 +471,7 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
                     {apv?.status==="fix" && (
                       <div style={{ fontSize:12,color:c.danger,marginTop:6,fontWeight:600,lineHeight:1.5 }}>
                         หัวหน้าให้แก้{apv.note ? `: ${apv.note}` : ""}{apv.sub?.comment ? ` · ${apv.sub.comment}` : ""}
+                        {(apv.sub?.fixMarks||[]).some(m=>m.recordId===r.id) && " · มีจุดวงในใบ OR (ดูที่ \"OT ที่ส่งตรวจ\")"}
                       </div>
                     )}
                   </div>

@@ -402,13 +402,19 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
   const canDecide = mode === "approver" && s.status === "pending" && !self;
   const [fixIds, setFixIds] = useState([]);
   const [fixNotes, setFixNotes] = useState({});
+  const [fixMarks, setFixMarks] = useState([]);
+  // วงบนใบ OR → รายการนั้นถูกติ๊ก "ต้องแก้" ด้วย
+  const changeMarks = (ms) => {
+    setFixMarks(ms);
+    setFixIds((ids) => [...new Set([...ids, ...ms.map((m) => m.recordId)])]);
+  };
   const toggleFix = (id) => setFixIds((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
 
   async function decide(status) {
     let comment = "";
     if (status === "rejected") {
       const n = fixIds.length;
-      const t = await uiPrompt(`ส่งกลับให้แก้\n\n${n ? `ไฮไลต์ ${n} รายการที่ติ๊กไว้ให้เจ้าของเห็น\n\n` : ""}ข้อความถึงเจ้าของ (ภาพรวม${n ? " — ไม่บังคับ" : ""})`);
+      const t = await uiPrompt(`${fixMarks.length ? `วงในใบ OR ${fixMarks.length} จุด\n` : ""}` + `ส่งกลับให้แก้\n\n${n ? `ไฮไลต์ ${n} รายการที่ติ๊กไว้ให้เจ้าของเห็น\n\n` : ""}ข้อความถึงเจ้าของ (ภาพรวม${n ? " — ไม่บังคับ" : ""})`);
       if (t === null) return;
       comment = t.trim();
       if (!n && !comment) { uiAlert("ติ๊กรายการที่ต้องแก้ หรือพิมพ์ว่าต้องแก้อะไร อย่างน้อยหนึ่งอย่าง"); return; }
@@ -423,8 +429,10 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
         status, comment, decidedAt: new Date().toISOString(), decidedByUid: uid, decidedByName: name,
         ...(status === "approved" ? { signature: sigs[0], signatures: sigs.slice(0, 6) } : { signature: "", signatures: [] }),
       };
-      const notes = Object.fromEntries(fixIds.map((id) => [id, (fixNotes[id] || "").trim()]).filter(([, v]) => v));
-      const fix = status === "rejected" && fixIds.length ? { fixIds, fixNotes: notes } : {};
+      // โน้ตรายรายการ: ที่พิมพ์ในรายการ ถ้าไม่มีใช้โน้ตจากกรอบที่วงในใบ OR
+      const notes = Object.fromEntries(fixIds.map((id) => [id, (fixNotes[id] || "").trim()
+        || fixMarks.filter((m) => m.recordId === id && m.note).map((m) => m.note).join(" / ")]).filter(([, v]) => v));
+      const fix = status === "rejected" && fixIds.length ? { fixIds, fixNotes: notes, ...(fixMarks.length ? { fixMarks } : {}) } : {};
       try {
         await updateDoc(doc(db, "otSubmissions", s.id), { ...base, ...fix });
       } catch (e) {
@@ -474,11 +482,14 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
       <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
         <button onClick={() => openDoc("or")} style={st.btn}>ดูใบ OR</button>
         <button onClick={() => openDoc("cover")} style={st.btn}>ดูหน้าปก</button>
-        {canDecide && <span style={{ fontSize: 12, color: c.text500, alignSelf: "center" }}>ใบ OR แสดงลายเซ็นของคุณให้ดูก่อนอนุมัติ</span>}
+        {canDecide && <span style={{ fontSize: 12, color: c.text500, alignSelf: "center" }}>ใบ OR แสดงลายเซ็นของคุณให้ดูก่อนอนุมัติ · กด "วงจุดที่ต้องแก้" ในใบ OR เพื่อวงตรงที่ผิด{fixMarks.length ? ` (วงแล้ว ${fixMarks.length} จุด)` : ""}</span>}
+        {s.status === "rejected" && s.fixMarks?.length > 0 && <span style={{ fontSize: 12, color: c.danger, alignSelf: "center", fontWeight: 600 }}>หัวหน้าวงจุดที่ต้องแก้ในใบ OR {s.fixMarks.length} จุด — กด "ดูใบ OR"</span>}
       </div>
       {doc_ && (
         <Suspense fallback={null}>
-          <OTDocPreview c={c} kind={doc_.kind} request={doc_.request} filename={doc_.filename} onClose={() => setDoc_(null)}/>
+          <OTDocPreview c={c} kind={doc_.kind} request={doc_.request} filename={doc_.filename} onClose={() => setDoc_(null)}
+            marks={canDecide ? fixMarks : s.status === "rejected" ? s.fixMarks || [] : undefined}
+            onMarksChange={canDecide ? changeMarks : undefined}/>
         </Suspense>
       )}
       {canDecide && <div style={{ fontSize: 12, color: c.text500, marginBottom: 6 }}>ติ๊กรายการที่ต้องแก้ แล้วกด "ส่งกลับแก้" — รายการที่ติ๊กจะถูกไฮไลต์ให้เจ้าของเห็น{fixIds.length ? ` (เลือก ${fixIds.length})` : ""}</div>}
