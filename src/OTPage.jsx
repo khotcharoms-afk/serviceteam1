@@ -448,7 +448,8 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
               const apv = approvalOf(r, mySubs);
               return (
                 <div key={r.id} style={{ padding:isMobile?12:16,display:"flex",gap:16,alignItems:"flex-start",
-                  borderTop:i>0?`1px solid ${c.border}`:"none" }}>
+                  borderTop:i>0?`1px solid ${c.border}`:"none",
+                  ...(apv?.status==="fix" ? { background:`${c.danger}14`, boxShadow:`inset 3px 0 0 ${c.danger}` } : {}) }}>
                   {/* วันที่ */}
                   <div style={{ width:isMobile?72:84,flexShrink:0 }}>
                     <div style={{ fontSize:13,fontWeight:600 }}>{fmtDate(r.dateIn)}</div>
@@ -467,6 +468,11 @@ export default function OTPage({ onBack, projects, users, currentUser }) {
                       {r.examiner && <span>ผู้ตรวจสอบ {r.examiner}</span>}
                       {r.remark && <span>{r.remark}</span>}
                     </div>
+                    {apv?.status==="fix" && (
+                      <div style={{ fontSize:12,color:c.danger,marginTop:6,fontWeight:600,lineHeight:1.5 }}>
+                        หัวหน้าให้แก้{apv.note ? `: ${apv.note}` : ""}{apv.sub?.comment ? ` · ${apv.sub.comment}` : ""}
+                      </div>
+                    )}
                   </div>
                   {/* ชั่วโมง + ปุ่ม */}
                   <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:8,flexShrink:0 }}>

@@ -11,7 +11,7 @@ const PROFILE_FIELDS = ["nameTH", "empId", "position", "dept", "division", "supe
 const MONTH_TH = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 
 // ── ส่ง OT ให้หัวหน้า (admin/dev) ตรวจ + อนุมัติด้วยลายเซ็น ──
-// otSubmissions/{id}: เจ้าของส่งเป็นชุดตามช่วงวันที่ → admin/dev อนุมัติ (แนบลายเซ็นของตัวเอง) หรือตีกลับ
+// otSubmissions/{id}: เจ้าของส่งเป็นชุดตามช่วงวันที่ → admin/dev อนุมัติ (แนบลายเซ็นของตัวเอง) หรือส่งกลับให้แก้ (เลือกรายการที่ต้องแก้ได้ → ไฮไลต์ให้เจ้าของเห็น)
 // ลายเซ็นหัวหน้าไปอยู่ช่อง "ผู้ตรวจสอบการเข้าทำงาน" ของใบ OR เฉพาะรายการที่อนุมัติแล้วและยังไม่ถูกแก้หลังอนุมัติ
 
 const APPROVER_ROLES = ["admin", "dev"];
@@ -65,13 +65,18 @@ export function approvalOf(r, submissions) {
   const changed = snap.fp !== fingerprint(r);
   if (s.status === "approved") return { status: changed ? "changed" : "approved", sub: s };
   if (s.status === "pending") return { status: changed ? "changed" : "pending", sub: s };
+  // ส่งกลับแก้: รายการที่หัวหน้าเลือกไว้ = ต้องแก้ (แก้แล้ว = รอส่งใหม่)
+  const flagged = (s.fixIds || []).includes(r.id);
+  if (flagged) return { status: changed ? "fixed" : "fix", sub: s, note: s.fixNotes?.[r.id] || "" };
   return { status: "rejected", sub: s };
 }
 
 export const STATUS_LABEL = {
   pending: { text: "รอตรวจ", tone: "warn" },
   approved: { text: "อนุมัติแล้ว", tone: "ok" },
-  rejected: { text: "ตีกลับ", tone: "danger" },
+  rejected: { text: "ส่งกลับแก้", tone: "danger" },
+  fix: { text: "ต้องแก้", tone: "danger" },
+  fixed: { text: "แก้แล้ว — ส่งใหม่", tone: "warn" },
   changed: { text: "แก้หลังส่ง — ส่งใหม่", tone: "warn" },
 };
 
@@ -148,12 +153,21 @@ function Overlay({ children, onClose, c, maxWidth = 560 }) {
   );
 }
 
-function RecordTable({ rows, c }) {
+// rows ของชุดที่ส่ง — pick: หัวหน้าติ๊กรายการที่ต้องแก้ / flagged: รายการที่ถูกสั่งแก้ (ไฮไลต์)
+function RecordTable({ rows, c, pick, flagged }) {
   return (
     <div style={{ border: `1px solid ${c.border}`, borderRadius: 8, overflow: "hidden" }}>
-      {rows.map((r, i) => (
+      {rows.map((r, i) => {
+        const on = pick ? pick.ids.includes(r.id) : (flagged?.ids || []).includes(r.id);
+        const note = pick ? pick.notes[r.id] : flagged?.notes?.[r.id];
+        return (
         <div key={r.id} style={{ display: "flex", gap: 12, padding: "10px 12px", fontSize: 13,
-          borderTop: i ? `1px solid ${c.border}` : "none", alignItems: "flex-start" }}>
+          borderTop: i ? `1px solid ${c.border}` : "none", alignItems: "flex-start",
+          background: on ? `${c.danger}14` : "transparent", boxShadow: on ? `inset 3px 0 0 ${c.danger}` : "none" }}>
+          {pick && (
+            <input type="checkbox" checked={on} onChange={() => pick.toggle(r.id)} title="ติ๊กรายการที่ต้องแก้"
+              style={{ marginTop: 3, accentColor: c.danger, flexShrink: 0, cursor: "pointer" }}/>
+          )}
           <div style={{ width: 92, flexShrink: 0 }}>
             <div style={{ fontWeight: 600 }}>{fmtDate(r.dateIn)}</div>
             <div style={{ fontSize: 12, color: c.text500 }}>{r.timeIn}–{r.timeOut}</div>
@@ -162,10 +176,19 @@ function RecordTable({ rows, c }) {
             <div style={{ fontWeight: 500 }}>{r.project || "ไม่ระบุโครงการ"}</div>
             {r.desc && <div style={{ fontSize: 12, color: c.text500, marginTop: 2, lineHeight: 1.5 }}>{r.desc}</div>}
             {r.examiner && <div style={{ fontSize: 12, color: c.text400, marginTop: 2 }}>ผู้ตรวจสอบ {r.examiner}</div>}
+            {pick && on && (
+              <input value={note || ""} onChange={(e) => pick.setNote(r.id, e.target.value)} placeholder="ต้องแก้อะไร (ไม่บังคับ)"
+                style={{ marginTop: 6, width: "100%", boxSizing: "border-box", fontSize: 12, padding: "5px 8px", borderRadius: 6,
+                  border: `1px solid ${c.danger}`, background: c.card || "transparent", color: c.text900, fontFamily: "inherit", outline: "none" }}/>
+            )}
+            {!pick && on && (
+              <div style={{ fontSize: 12, color: c.danger, marginTop: 4, fontWeight: 600 }}>ต้องแก้{note ? `: ${note}` : ""}</div>
+            )}
           </div>
           <div style={{ fontWeight: 600, color: c.ink, whiteSpace: "nowrap" }}>{r.hours} ชม.</div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -377,13 +400,18 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
     }
   }
   const canDecide = mode === "approver" && s.status === "pending" && !self;
+  const [fixIds, setFixIds] = useState([]);
+  const [fixNotes, setFixNotes] = useState({});
+  const toggleFix = (id) => setFixIds((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
 
   async function decide(status) {
     let comment = "";
     if (status === "rejected") {
-      const t = await uiPrompt("ตีกลับ OT ชุดนี้\n\nเหตุผล/สิ่งที่ต้องแก้ (เจ้าของจะเห็นข้อความนี้)");
+      const n = fixIds.length;
+      const t = await uiPrompt(`ส่งกลับให้แก้\n\n${n ? `ไฮไลต์ ${n} รายการที่ติ๊กไว้ให้เจ้าของเห็น\n\n` : ""}ข้อความถึงเจ้าของ (ภาพรวม${n ? " — ไม่บังคับ" : ""})`);
       if (t === null) return;
-      comment = t;
+      comment = t.trim();
+      if (!n && !comment) { uiAlert("ติ๊กรายการที่ต้องแก้ หรือพิมพ์ว่าต้องแก้อะไร อย่างน้อยหนึ่งอย่าง"); return; }
     } else if (!enoughSigs) {
       uiAlert(`ต้องมีลายเซ็นอย่างน้อย ${MIN_APPROVER_SIGS} แบบ (ตอนนี้มี ${sigs.length})\n\nอัปโหลดเพิ่มได้ที่ โปรไฟล์ → ข้อมูล OT — ระบบจะสลับลายเซ็นในแต่ละหน้าของใบ OR`);
       return;
@@ -391,16 +419,26 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
     setBusy(true);
     try {
       const name = profile.nameTH?.trim() || currentUser?.name || "";
-      await updateDoc(doc(db, "otSubmissions", s.id), {
+      const base = {
         status, comment, decidedAt: new Date().toISOString(), decidedByUid: uid, decidedByName: name,
         ...(status === "approved" ? { signature: sigs[0], signatures: sigs.slice(0, 6) } : { signature: "", signatures: [] }),
-      });
+      };
+      const notes = Object.fromEntries(fixIds.map((id) => [id, (fixNotes[id] || "").trim()]).filter(([, v]) => v));
+      const fix = status === "rejected" && fixIds.length ? { fixIds, fixNotes: notes } : {};
+      try {
+        await updateDoc(doc(db, "otSubmissions", s.id), { ...base, ...fix });
+      } catch (e) {
+        // rules ยังไม่อนุญาตฟิลด์ใหม่ → ส่งกลับแบบไม่ไฮไลต์ แล้วแจ้ง
+        if (!fix.fixIds || !/permission/i.test(e.message)) throw e;
+        await updateDoc(doc(db, "otSubmissions", s.id), base);
+        uiAlert("ส่งกลับแก้แล้ว แต่ไฮไลต์รายการไม่ได้ — ต้องอัปเดต Firestore rules (otSubmissions: fixIds, fixNotes) ก่อน");
+      }
       const owner = users.find((u) => u.id === s.ownerUid);
       const msg = status === "approved"
         ? `${name} อนุมัติ OT ช่วง ${fmtDate(s.from)}–${fmtDate(s.to)} แล้ว — Export ใบ OR ได้เลย`
-        : `${name} ตีกลับ OT ช่วง ${fmtDate(s.from)}–${fmtDate(s.to)}${comment ? `: ${comment}` : ""}`;
+        : `${name} ส่ง OT ช่วง ${fmtDate(s.from)}–${fmtDate(s.to)} กลับให้แก้${fixIds.length ? ` ${fixIds.length} รายการ` : ""}${comment ? `: ${comment}` : ""}`;
       await notify([{ toUid: s.ownerUid, toName: owner?.name || s.ownerName, fromName: name,
-        title: status === "approved" ? "OT อนุมัติแล้ว" : "OT ถูกตีกลับ", message: msg }]);
+        title: status === "approved" ? "OT อนุมัติแล้ว" : "OT ส่งกลับให้แก้", message: msg }]);
       onBack();
     } catch (e) {
       uiAlert("บันทึกไม่สำเร็จ: " + e.message);
@@ -424,10 +462,15 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
       <div style={{ fontSize: 13, color: c.text500, marginBottom: 12, lineHeight: 1.6 }}>
         ช่วง {fmtDate(s.from)} – {fmtDate(s.to)} · {s.records?.length || 0} รายการ · รวม <b style={{ color: c.text900 }}>{s.totalHours} ชม.</b><br/>
         ส่งเมื่อ {fmtTs(s.submittedAt)}
-        {s.decidedAt && <> · {s.status === "approved" ? "อนุมัติ" : "ตีกลับ"}โดย {s.decidedByName} {fmtTs(s.decidedAt)}</>}
+        {s.decidedAt && <> · {s.status === "approved" ? "อนุมัติ" : "ส่งกลับแก้"}โดย {s.decidedByName} {fmtTs(s.decidedAt)}</>}
       </div>
       {s.note && <div style={{ fontSize: 13, background: c.borderSoft, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>หมายเหตุ: {s.note}</div>}
-      {s.comment && <div style={{ fontSize: 13, background: c.borderSoft, color: c.danger, borderRadius: 8, padding: "8px 12px", marginBottom: 12 }}>เหตุผลที่ตีกลับ: {s.comment}</div>}
+      {s.status === "rejected" && (s.comment || s.fixIds?.length > 0) && (
+        <div style={{ fontSize: 13, background: `${c.danger}14`, color: c.danger, borderRadius: 8, padding: "8px 12px", marginBottom: 12, lineHeight: 1.5 }}>
+          {s.comment ? <>สิ่งที่ต้องแก้: {s.comment}</> : null}
+          {s.fixIds?.length > 0 && <div>{s.comment ? "" : "สิ่งที่ต้องแก้: "}ไฮไลต์ {s.fixIds.length} รายการด้านล่าง — แก้แล้วกด "ส่งหัวหน้าตรวจ" ใหม่</div>}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
         <button onClick={() => openDoc("or")} style={st.btn}>ดูใบ OR</button>
         <button onClick={() => openDoc("cover")} style={st.btn}>ดูหน้าปก</button>
@@ -438,7 +481,12 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
           <OTDocPreview c={c} kind={doc_.kind} request={doc_.request} filename={doc_.filename} onClose={() => setDoc_(null)}/>
         </Suspense>
       )}
-      <div style={{ maxHeight: 320, overflow: "auto", marginBottom: 8 }}><RecordTable c={c} rows={s.records || []}/></div>
+      {canDecide && <div style={{ fontSize: 12, color: c.text500, marginBottom: 6 }}>ติ๊กรายการที่ต้องแก้ แล้วกด "ส่งกลับแก้" — รายการที่ติ๊กจะถูกไฮไลต์ให้เจ้าของเห็น{fixIds.length ? ` (เลือก ${fixIds.length})` : ""}</div>}
+      <div style={{ maxHeight: 360, overflow: "auto", marginBottom: 8 }}>
+        <RecordTable c={c} rows={s.records || []}
+          pick={canDecide ? { ids: fixIds, notes: fixNotes, toggle: toggleFix, setNote: (id, v) => setFixNotes((m) => ({ ...m, [id]: v })) } : null}
+          flagged={s.status === "rejected" ? { ids: s.fixIds || [], notes: s.fixNotes || {} } : null}/>
+      </div>
       {(() => {
         const who = s.status === "pending" ? (profile.nameTH?.trim() || currentUser?.name || "") : s.decidedByName;
         if (s.status === "rejected" || (s.status === "pending" && !canDecide)) return null;
@@ -480,7 +528,7 @@ function SubmissionDetail({ c, st, s, mode, uid, profile, currentUser, users, on
             {enoughSigs ? `${sigs.length} แบบ` : `ต้องมีลายเซ็นอย่างน้อย ${MIN_APPROVER_SIGS} แบบ (ตอนนี้มี ${sigs.length}) — อัปโหลดเพิ่มได้ที่ โปรไฟล์ → ข้อมูล OT`}
           </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button onClick={() => decide("rejected")} disabled={busy} style={st.btnDanger}>ตีกลับ</button>
+            <button onClick={() => decide("rejected")} disabled={busy} style={st.btnDanger}>ส่งกลับแก้{fixIds.length ? ` (${fixIds.length})` : ""}</button>
             <button onClick={() => decide("approved")} disabled={busy || !enoughSigs}
               style={{ ...st.btnPrimary, opacity: busy || !enoughSigs ? 0.6 : 1 }}>{busy ? "กำลังบันทึก..." : "อนุมัติและเซ็น"}</button>
           </div>
