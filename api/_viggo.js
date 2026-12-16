@@ -89,6 +89,7 @@ export const VIN_PROJECT = {
   'IDPWXB416060G40005': 'AOTGA_TH_2', // AOTGA FL.B West
   'IDPWXB416060G40002': 'AOTGA_TH_1', // AOTGA FL.2 West
   'IDPWXB416053EA0014': 'CLOUD11',    // Cloud11
+  'IDPWXB416053EA0009': 'UTCC',       // UTCC (ม.หอการค้าไทย)
 };
 export function normalizeCar(r) {
   const code = VIN_PROJECT[String(r?.vin || '').trim().toUpperCase()];
