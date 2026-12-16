@@ -355,6 +355,12 @@ export default async function handler(req, res) {
   const startParam = req.query.start_date || req.query.date || toISO(new Date());
   const endParam = req.query.end_date || startParam;
   const write = req.query.write === 'true';
+  // columns = JSON array ของชื่อหัวคอลัมน์ที่จะเขียน (ไม่ส่ง = ทุกคอลัมน์)
+  let onlyCols = null;
+  if (req.query.columns) {
+    try { const arr = JSON.parse(req.query.columns); if (Array.isArray(arr)) onlyCols = new Set(arr.map((x) => String(x).trim())); }
+    catch { return res.status(400).json({ error: 'รูปแบบ columns ไม่ถูกต้อง' }); }
+  }
 
   const hasBase64Creds = !!process.env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64;
   const hasSplitCreds = !!process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && !!process.env.GOOGLE_PRIVATE_KEY;
@@ -451,6 +457,7 @@ export default async function handler(req, res) {
         if (!key) return;
         const codes = SHEET_SITE_MAP[key] || SITE_MAP_NORM[normKey(key)];
         if (!codes) { skippedColumnsSet.add(key); return; }
+        if (onlyCols && !onlyCols.has(key)) return;
         const value = codes.reduce((sum, c) => sum + (byProject[c] || 0), 0);
         const targetVal = isTargetRow ? Number(rows[targetRowIndex]?.[colIdx]) : null;
         const update = {
