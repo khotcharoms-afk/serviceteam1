@@ -109,7 +109,7 @@ function segNode(s) {
 // เส้นจุดจาก x1 ถึง x2 (ชิดขวาเหมือน tab leader)
 function leader(x1, x2) {
   const w = Math.max(0, x2 - x1);
-  const d = el("span", { position: "absolute", left: x1 + "pt", width: w + "pt", overflow: "hidden", whiteSpace: "nowrap", direction: "rtl", textAlign: "left" });
+  const d = el("span", { position: "absolute", left: x1 + "pt", width: w + "pt", overflow: "hidden", whiteSpace: "nowrap", direction: "rtl", textAlign: "left", lineHeight: "normal" });
   d.textContent = ".".repeat(Math.ceil(w / 2) + 4);
   return d;
 }
@@ -215,8 +215,10 @@ function descLeaders(page, d) {
   for (let i = idx; i < lines; i++) {
     const yMin = d.Y0 + i * d.LINE;
     const ln = el("div", { position: "absolute", left: (X0 - TB.left) + "pt", top: "0", height: "0", lineHeight: "0" });
-    ln.dataset.base = String(yMin + ASC * FS + d.offY);
-    ln.appendChild(leader(i === idx ? endX : 0, d.STOP));
+    const ld = leader(i === idx ? endX : 0, d.STOP);
+    ld.dataset.base = String(yMin + ASC * FS + d.offY);
+    ld.style.top = "0";
+    ln.appendChild(ld);
     d.clip.appendChild(ln);
   }
 }
