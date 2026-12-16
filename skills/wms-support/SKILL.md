@@ -97,6 +97,7 @@ Back up ทุกตารางของ AWB: ดู `references/queries.md`
 | เคส | วิธีแก้ |
 |---|---|
 | Partial / ย้ายส่วนที่เหลือไปเที่ยวอื่น | `UPDATE booking_routings SET flight_id=<ใหม่>` ของตัวที่ถือยอดที่เหลือ (ปกติคือ Newest) · ไม่ย้ายใบ pre-manifest เดิม · เที่ยวใหม่ต้องยังไม่ departed |
+| หน้างานหา LPS (ส่วนที่เหลือ) ในหน้า Partial ไม่เจอ แต่ FPS ถูกแล้ว | `UPDATE bookings SET split_status=NULL` ของตัวแม่ (ที่เป็น Splited) แล้วให้หน้างานทำ Partial ใหม่เอง · **อย่า**ใส่ shipment / แก้ mvt_status เอง (พี่บิวแนะนำ, เคส 607-56821936 16/12/2569) |
 | Newest ยอดคลังผิด (กด Partial ใส่ยอดผิด) | แก้ `booking_warehouses` ของ Newest = ยอดรวม − ที่บินแล้ว · volume คิดตามสัดส่วนยอดเต็ม |
 | มีคนกด Re-route ตัวแม่ผิดเที่ยว | ย้อน routing ของตัวแม่กลับเที่ยวที่ถูก |
 | AWB เดียวกันขึ้น 2 บรรทัดในเที่ยวเดียว / ขอรวมบิล | รวมยอดเข้า Newest → ถ้ามี transit_history_details ชี้ตัวที่จะลบ ให้ชี้มาตัวที่เก็บก่อน → ลบ booking ซ้ำ + customers / booking_flights / routings / warehouses / preman_history_details (ไม่ลบ message_centers) ในคำสั่งเดียว |
