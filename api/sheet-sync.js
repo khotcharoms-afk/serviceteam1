@@ -361,6 +361,12 @@ export default async function handler(req, res) {
     try { const arr = JSON.parse(req.query.columns); if (Array.isArray(arr)) onlyCols = new Set(arr.map((x) => String(x).trim())); }
     catch { return res.status(400).json({ error: 'รูปแบบ columns ไม่ถูกต้อง' }); }
   }
+  // codes = JSON array ของโค้ดไซต์ VIGGO (เช่น ["UTCC"]) — เขียนเฉพาะคอลัมน์ที่ผูกกับโค้ดเหล่านี้ (ใช้จากหน้ารายละเอียดหุ่น)
+  let onlyCodes = null;
+  if (req.query.codes) {
+    try { const arr = JSON.parse(req.query.codes); if (Array.isArray(arr)) onlyCodes = new Set(arr.map((x) => String(x).trim())); }
+    catch { return res.status(400).json({ error: 'รูปแบบ codes ไม่ถูกต้อง' }); }
+  }
 
   const hasBase64Creds = !!process.env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64;
   const hasSplitCreds = !!process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && !!process.env.GOOGLE_PRIVATE_KEY;
@@ -458,6 +464,7 @@ export default async function handler(req, res) {
         const codes = SHEET_SITE_MAP[key] || SITE_MAP_NORM[normKey(key)];
         if (!codes) { skippedColumnsSet.add(key); return; }
         if (onlyCols && !onlyCols.has(key)) return;
+        if (onlyCodes && !codes.some((c) => onlyCodes.has(c))) return;
         const value = codes.reduce((sum, c) => sum + (byProject[c] || 0), 0);
         const targetVal = isTargetRow ? Number(rows[targetRowIndex]?.[colIdx]) : null;
         const update = {
