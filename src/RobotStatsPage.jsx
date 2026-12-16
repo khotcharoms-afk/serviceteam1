@@ -158,6 +158,34 @@ function VehicleDetail({ vehicle, onBack }) {
   const [endDay, setEndDay] = useState(todayStr());
   const [reloadKey, setReloadKey] = useState(0);
   const [pulling, setPulling] = useState(null); // วันที่กำลังดึงข้อมูลย้อนหลัง
+  // ── ส่งข้อมูลของหุ่นคันนี้ลง Google Sheet (เฉพาะคอลัมน์ไซต์ของคันนี้) ──
+  const [sheetFrom, setSheetFrom] = useState(todayStr());
+  const [sheetTo, setSheetTo] = useState(todayStr());
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetErr, setSheetErr] = useState(null);
+  const [sheetPrev, setSheetPrev] = useState(null);
+  const [sheetDone, setSheetDone] = useState(null);
+  const sheetParams = (extra = {}) => new URLSearchParams({ start_date: sheetFrom, end_date: sheetTo, codes: JSON.stringify([vehicle.project_name]), ...extra });
+  async function sheetPreviewLoad() {
+    setSheetBusy(true); setSheetErr(null); setSheetPrev(null); setSheetDone(null);
+    try {
+      const res = await fetch(`/api/sheet-sync?${sheetParams()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error((data.error || 'โหลดตัวอย่างไม่สำเร็จ') + (data.detail ? ` — ${data.detail}` : ''));
+      setSheetPrev(data);
+    } catch (e) { setSheetErr(e.message); } finally { setSheetBusy(false); }
+  }
+  async function sheetWrite() {
+    setSheetBusy(true); setSheetErr(null);
+    try {
+      const res = await fetch(`/api/sheet-sync?${sheetParams({ write: 'true' })}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error((data.error || 'เขียนข้อมูลไม่สำเร็จ') + (data.detail ? ` — ${data.detail}` : ''));
+      setSheetDone(data);
+    } catch (e) { setSheetErr(e.message); } finally { setSheetBusy(false); }
+  }
+  const sheetCells = (sheetPrev?.perDate || []).flatMap((d) => (d.updates || []).map((u) => ({ ...u, weekday: d.weekday })));
+  const sheetDayErrors = (sheetPrev?.perDate || []).filter((d) => d.error);
 
   // ดึงข้อมูลย้อนหลังของวันเดียว (เฉพาะเมื่อผู้ใช้กด) — เติมจากงานดิบของ VIGGO
   async function pullRaw(date) {
@@ -251,6 +279,66 @@ function VehicleDetail({ vehicle, onBack }) {
       </div>
 
       <div style={{ padding: 16, maxWidth: 700, margin: '0 auto' }}>
+        {/* ส่งข้อมูลของคันนี้ลง Google Sheet */}
+        <div style={{ background: c.card, border: `1px solid ${c.border}`, borderRadius: 8, padding: 14, marginBottom: 14 }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: c.text900, marginBottom: 4 }}>ส่งข้อมูลลง Google Sheet</div>
+          <div style={{ fontSize: 12, color: c.text500, marginBottom: 10 }}>เขียนเฉพาะคอลัมน์ของไซต์นี้ ({vehicle.project_name}) — ไซต์อื่นในชีตไม่ถูกแตะ</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <input type="date" value={sheetFrom} max={todayStr()} onChange={(e) => { setSheetFrom(e.target.value); if (e.target.value > sheetTo) setSheetTo(e.target.value); setSheetPrev(null); setSheetDone(null); }}
+              style={{ background: c.card, border: `1px solid ${c.border}`, borderRadius: 8, color: c.text900, padding: '7px 8px', fontSize: 13, outline: 'none', fontFamily: 'inherit' }} />
+            <span style={{ fontSize: 13, color: c.text500 }}>ถึง</span>
+            <input type="date" value={sheetTo} min={sheetFrom} max={todayStr()} onChange={(e) => { setSheetTo(e.target.value); setSheetPrev(null); setSheetDone(null); }}
+              style={{ background: c.card, border: `1px solid ${c.border}`, borderRadius: 8, color: c.text900, padding: '7px 8px', fontSize: 13, outline: 'none', fontFamily: 'inherit' }} />
+            <button onClick={sheetPreviewLoad} disabled={sheetBusy}
+              style={{ background: c.card, border: `1px solid ${c.border}`, borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: c.text900, fontFamily: 'inherit' }}>
+              {sheetBusy && !sheetPrev ? 'กำลังโหลด…' : 'ดึงข้อมูล'}
+            </button>
+          </div>
+          {sheetErr && <div style={{ marginTop: 10, fontSize: 13, color: '#b91c1c' }}>⚠️ {sheetErr}</div>}
+          {sheetPrev && !sheetDone && (
+            <div style={{ marginTop: 12 }}>
+              {sheetPrev.createdWeeks?.length > 0 && (
+                <div style={{ fontSize: 12, color: c.text500, marginBottom: 8 }}>ยังไม่มีตารางสัปดาห์ {sheetPrev.createdWeeks.join(', ')} — ตอนเขียนจะสร้างให้อัตโนมัติ</div>
+              )}
+              {sheetDayErrors.map((d) => <div key={d.date} style={{ fontSize: 12, color: '#b91c1c', marginBottom: 4 }}>⚠️ {d.date}: {d.error}</div>)}
+              {sheetCells.length === 0 ? (
+                <div style={{ fontSize: 13, color: c.red }}>ไม่พบคอลัมน์ของไซต์นี้ในชีต — เพิ่มหัวคอลัมน์ในตารางสัปดาห์ล่าสุดก่อน</div>
+              ) : (
+                <>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginBottom: 10 }}>
+                    <thead><tr style={{ background: c.bg }}>
+                      {['วันที่', 'คอลัมน์', 'ช่อง', 'ค่าเดิม', 'ค่าใหม่'].map((h) => <th key={h} style={{ padding: '6px 10px', textAlign: 'left', fontSize: 11, color: c.text500 }}>{h}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {sheetCells.map((u) => {
+                        const below = u.target != null && u.newValue < u.target;
+                        return (
+                          <tr key={u.date + u.cell} style={{ borderBottom: `1px solid ${c.borderSoft}` }}>
+                            <td style={{ padding: '6px 10px', color: c.text900 }}>{fmtShort(u.date)} {u.weekday ? `(${u.weekday})` : ''}</td>
+                            <td style={{ padding: '6px 10px', color: c.text900, fontWeight: 600 }}>{u.column}</td>
+                            <td style={{ padding: '6px 10px', color: c.text400, fontFamily: 'monospace' }}>{u.cell}</td>
+                            <td style={{ padding: '6px 10px', color: c.text500 }}>{u.currentValue || '-'}</td>
+                            <td style={{ padding: '6px 10px', fontWeight: 600, color: below ? c.red : c.green }}>{u.newValue.toLocaleString()}{u.target != null ? ` / ${u.target.toLocaleString()}` : ''}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <button onClick={sheetWrite} disabled={sheetBusy}
+                    style={{ background: c.green, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    {sheetBusy ? 'กำลังเขียน…' : `✓ เขียนลงชีต (${sheetCells.length} ช่อง)`}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {sheetDone && (
+            <div style={{ marginTop: 10, fontSize: 13, fontWeight: 600, color: c.green }}>
+              ✓ เขียนลงชีตแล้ว {sheetDone.updated} ช่อง{sheetDone.belowTarget > 0 ? ` · ต่ำกว่า target ${sheetDone.belowTarget} ช่อง (ตัวแดง)` : ''}{sheetDone.createdWeeks?.length ? ` · สร้างตารางสัปดาห์ ${sheetDone.createdWeeks.join(', ')}` : ''}
+            </div>
+          )}
+        </div>
+
         {/* เลือกช่วงที่จะดู: เลื่อนทีละ 7 วัน หรือเลือกวันสุดท้ายของช่วง */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
           <button onClick={() => setEndDay(addDays(endDay, -7))} disabled={loading}
@@ -353,7 +441,6 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
   const [sheetSyncLoading, setSheetSyncLoading] = useState(false);
   const [sheetSyncError, setSheetSyncError] = useState(null);
   const [sheetWriteDone, setSheetWriteDone] = useState(false);
-  const [sheetUnchecked, setSheetUnchecked] = useState(() => new Set()); // คอลัมน์ที่ไม่เอาลงชีต
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const { dark, c } = useTheme();
   const redBg = redBgFor(dark);
@@ -524,20 +611,11 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
     }
   }
 
-  // รายชื่อคอลัมน์ไซต์ในตัวอย่าง (ตามลำดับในชีต) + จำนวนช่องที่จะเขียนจริงหลังติ๊กเลือก
-  const sheetColumns = [];
-  (sheetPreview?.perDate || []).forEach((d) => (d.updates || []).forEach((u) => { if (!sheetColumns.includes(u.column)) sheetColumns.push(u.column); }));
-  const sheetSelectedCells = (sheetPreview?.perDate || []).reduce((n, d) => n + (d.updates || []).filter((u) => !sheetUnchecked.has(u.column)).length, 0);
-  function toggleSheetCol(k) {
-    setSheetUnchecked((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n; });
-  }
-
   async function loadSheetPreview() {
     setSheetSyncLoading(true);
     setSheetSyncError(null);
     setSheetPreview(null);
     setSheetWriteDone(false);
-    setSheetUnchecked(new Set());
     try {
       const params = new URLSearchParams({ start_date: sheetSyncStart, end_date: sheetSyncEnd });
       const res = await fetch(`/api/sheet-sync?${params.toString()}`);
@@ -556,12 +634,10 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
     setSheetSyncError(null);
     try {
       const params = new URLSearchParams({ start_date: sheetSyncStart, end_date: sheetSyncEnd, write: 'true' });
-      if (sheetUnchecked.size > 0) params.set('columns', JSON.stringify(sheetColumns.filter((k) => !sheetUnchecked.has(k))));
       const res = await fetch(`/api/sheet-sync?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) throw new Error((data.error || 'เขียนข้อมูลไม่สำเร็จ') + (data.detail ? ` — ${data.detail}` : ''));
       setSheetWriteDone(data.belowTarget > 0 ? data.belowTarget : true);
-      setSheetPreview(p => p && ({ ...p, writtenCells: data.updated }));
       if (data.createdWeeks?.length) setSheetPreview(p => ({ ...p, createdWeeks: data.createdWeeks, createdDone: true }));
     } catch (err) {
       setSheetSyncError(err.message);
@@ -755,7 +831,7 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
 
             {sheetWriteDone && (
               <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: c.green, borderRadius:8, padding: '10px 14px', marginBottom: 12, fontSize: 13, fontWeight:600 }}>
-                ✓ เขียนข้อมูลเข้า Google Sheet เรียบร้อยแล้ว ({sheetPreview?.writtenCells ?? sheetPreview?.totalCells ?? 0} ช่อง){typeof sheetWriteDone === 'number' && sheetWriteDone > 0 ? ` · ต่ำกว่า target ${sheetWriteDone} ช่อง (ทำตัวแดงในชีตแล้ว)` : ''}
+                ✓ เขียนข้อมูลเข้า Google Sheet เรียบร้อยแล้ว ({sheetPreview?.totalCells || 0} ช่อง){typeof sheetWriteDone === 'number' && sheetWriteDone > 0 ? ` · ต่ำกว่า target ${sheetWriteDone} ช่อง (ทำตัวแดงในชีตแล้ว)` : ''}
                 {sheetPreview?.createdDone && ` · สร้างตารางสัปดาห์ใหม่ ${sheetPreview.createdWeeks.join(', ')}`}
               </div>
             )}
@@ -768,28 +844,8 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
                     (คัดลอกหัวคอลัมน์ ไซต์ และ Target จากสัปดาห์ล่าสุด แล้วเว้นแถววันให้ว่าง)
                   </div>
                 )}
-                {sheetColumns.length > 0 && (
-                  <div style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 8, padding: '10px 12px', marginBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: c.text900 }}>เลือกไซต์ที่จะลงชีต</span>
-                      <span style={{ fontSize: 12, color: c.text500 }}>{sheetColumns.length - sheetUnchecked.size}/{sheetColumns.length} ไซต์</span>
-                      <button onClick={() => setSheetUnchecked(new Set())}
-                        style={{ background: 'none', border: `1px solid ${c.border}`, borderRadius: 6, padding: '3px 10px', fontSize: 12, color: c.text900, cursor: 'pointer', fontFamily: 'inherit' }}>เลือกทั้งหมด</button>
-                      <button onClick={() => setSheetUnchecked(new Set(sheetColumns))}
-                        style={{ background: 'none', border: `1px solid ${c.border}`, borderRadius: 6, padding: '3px 10px', fontSize: 12, color: c.text900, cursor: 'pointer', fontFamily: 'inherit' }}>ไม่เลือกเลย</button>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px' }}>
-                      {sheetColumns.map((k) => (
-                        <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: sheetUnchecked.has(k) ? c.text400 : c.text900, cursor: 'pointer' }}>
-                          <input type="checkbox" checked={!sheetUnchecked.has(k)} onChange={() => toggleSheetCol(k)} />
-                          {k}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
                 <div style={{ fontSize:13, color: c.text500, marginBottom: 10 }}>
-                  จะเขียน <strong>{sheetSelectedCells}</strong> จาก {sheetPreview.totalCells} ช่อง ใน {sheetPreview.perDate?.length || 0} วัน — แถวสีจาง = ไม่ได้เลือก จะไม่เขียน:
+                  รวม <strong>{sheetPreview.totalCells}</strong> ช่อง ใน {sheetPreview.perDate?.length || 0} วัน — จะเขียนทับตามนี้:
                 </div>
 
                 {sheetPreview.perDate?.map((day) => (
@@ -820,8 +876,7 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
                               const pct = hasTarget ? (u.newValue / u.target) * 100 : null;
                               const belowTarget = hasTarget && u.newValue < u.target;
                               return (
-                                <tr key={u.cell} onClick={() => toggleSheetCol(u.column)} title="คลิกเพื่อเลือก/ไม่เลือกไซต์นี้"
-                                  style={{ borderBottom: `1px solid ${c.borderSoft}`, background: belowTarget ? redBg : 'transparent', opacity: sheetUnchecked.has(u.column) ? 0.35 : 1, cursor: 'pointer' }}>
+                                <tr key={u.cell} style={{ borderBottom: `1px solid ${c.borderSoft}`, background: belowTarget ? redBg : 'transparent' }}>
                                   <td style={{ padding: '6px 10px', color: c.text900, fontWeight: 600 }}>{u.column}</td>
                                   <td style={{ padding: '6px 10px', color: c.text400, fontFamily: 'monospace' }}>{u.cell}</td>
                                   <td style={{ padding: '6px 10px', color: c.text500 }}>{u.currentValue || '-'}</td>
@@ -845,9 +900,9 @@ export default function RobotStatsPage({ onBack, projects = [], currentUser }) {
                     ข้ามคอลัมน์ที่ยังไม่รู้จัก: {sheetPreview.skippedColumns.join(', ')}
                   </div>
                 )}
-                <button onClick={confirmSheetWrite} disabled={sheetSyncLoading || sheetSelectedCells === 0}
+                <button onClick={confirmSheetWrite} disabled={sheetSyncLoading || sheetPreview.totalCells === 0}
                   style={{ background: c.green, color: '#fff', border: 'none', borderRadius: 8, padding: '9px 20px', fontSize:14, fontWeight:600, cursor: 'pointer', fontFamily: 'inherit' }}>
-                  {sheetSyncLoading ? 'กำลังเขียน…' : `✓ ยืนยันเขียนข้อมูลจริง (${sheetSelectedCells} ช่อง)`}
+                  {sheetSyncLoading ? 'กำลังเขียน…' : `✓ ยืนยันเขียนข้อมูลจริง (${sheetPreview.totalCells} ช่อง)`}
                 </button>
               </>
             )}
