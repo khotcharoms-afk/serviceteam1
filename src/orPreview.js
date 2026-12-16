@@ -231,6 +231,7 @@ function buildPage(r, profile, ownSig, apvSig) {
     margin: "0 auto 16px",
   });
   page.className = "or-page";
+  page.dataset.rid = r.id || "";
   const head = el("img", { position: "absolute", left: "0", top: "0", width: PAGE_W + "pt", height: "172pt" });
   head.src = "/or-head.png"; head.alt = "";
   page.appendChild(head);
