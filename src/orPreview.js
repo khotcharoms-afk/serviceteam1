@@ -116,7 +116,7 @@ function leader(x1, x2) {
 
 // บรรทัดที่มี tab: parts = [ข้อความ, {pos, align, dot}, ข้อความ, ...] (pos เป็น pt จาก X0)
 function tabLine(parts, yMin) {
-  const line = el("div", { position: "absolute", left: X0 + "pt", top: "0", height: "0" });
+  const line = el("div", { position: "absolute", left: X0 + "pt", top: "0", height: "0", lineHeight: "0" });
   line.dataset.base = String(yMin + ASC * FS);
   let x = 0;
   for (let i = 0; i < parts.length; i++) {
@@ -163,7 +163,7 @@ function alignBaselines(page) {
 
 function centerLine(text, cx, yMin) {
   const w = textW(text);
-  const line = el("div", { position: "absolute", left: (cx - w / 2) + "pt", top: "0", height: "0" });
+  const line = el("div", { position: "absolute", left: (cx - w / 2) + "pt", top: "0", height: "0", lineHeight: "0" });
   line.dataset.base = String(yMin + ASC * FS);
   line.appendChild(el("span", { position: "absolute", left: "0", whiteSpace: "pre" }, text));
   return line;
@@ -211,7 +211,7 @@ function descLeaders(page, d) {
   const lines = Math.ceil((TB.r2 - d.Y0) / d.LINE) + 1;
   for (let i = idx; i < lines; i++) {
     const yMin = d.Y0 + i * d.LINE;
-    const ln = el("div", { position: "absolute", left: (X0 - TB.left) + "pt", top: "0", height: "0" });
+    const ln = el("div", { position: "absolute", left: (X0 - TB.left) + "pt", top: "0", height: "0", lineHeight: "0" });
     ln.dataset.base = String(yMin + ASC * FS + d.offY);
     ln.appendChild(leader(i === idx ? endX : 0, d.STOP));
     d.clip.appendChild(ln);
