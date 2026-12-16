@@ -22,9 +22,9 @@ export default function OTDocPreview({ c, kind, request, filename, onClose }) {
         const box = boxRef.current;
         let width;
         if (kind === "or") {
-          const { renderAsync } = await import("docx-preview");
-          await renderAsync(b, box, null, { inWrapper: true, ignoreLastRenderedPageBreak: true, breakPages: true });
-          width = box.querySelector("section")?.offsetWidth || 794;
+          // วาดใบ OR เองตามตำแหน่งจริงของไฟล์ Word (ไฟล์ .docx ยังใช้สำหรับปุ่มดาวน์โหลด)
+          const { renderOR } = await import("./orPreview.js");
+          width = (await renderOR(box, request)).width + 16;
         } else {
           const { renderXlsx } = await import("./xlsxPreview.js");
           width = (await renderXlsx(await b.arrayBuffer(), box)).width + 32;
