@@ -27,7 +27,7 @@ export default function OTDocPreview({ c, kind, request, filename, onClose }) {
           width = (await renderOR(box, request)).width + 16;
         } else {
           const { renderXlsx } = await import("./xlsxPreview.js");
-          width = (await renderXlsx(await b.arrayBuffer(), box)).width + 32;
+          width = (await renderXlsx(await b.arrayBuffer(), box)).width + 16;
         }
         if (dead) return;
         const avail = (wrapRef.current?.clientWidth || window.innerWidth) - 16;
@@ -70,7 +70,7 @@ export default function OTDocPreview({ c, kind, request, filename, onClose }) {
           </div>
         )}
         <div style={{ zoom, visibility: state === "ok" ? "visible" : "hidden", height: state === "ok" ? "auto" : 0, overflow: state === "ok" ? "visible" : "hidden", width: "fit-content", margin: "0 auto",
-          background: kind === "or" ? "transparent" : "#fff", padding: kind === "or" ? 0 : 16 }}>
+          background: "transparent", padding: 0 }}>
           <div ref={boxRef}/>
         </div>
       </div>

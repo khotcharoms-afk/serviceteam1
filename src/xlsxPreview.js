@@ -1,8 +1,17 @@
 // แสดงไฟล์ .xlsx (ชีตแรก) เป็น HTML ให้หน้าตาใกล้ของจริง: ความกว้างคอลัมน์ ความสูงแถว เซลล์ผสาน
 // ฟอนต์ เส้นขอบ สีพื้น การจัดวาง และรูป (เช่นลายเซ็น) — ใช้ดูตัวอย่างในเว็บ ไม่ได้แก้ไฟล์
 
-const PX_PER_CHAR = 7;
-const colPx = (w) => Math.round((w || 8.43) * PX_PER_CHAR + 5);
+// ความกว้างคอลัมน์แบบ Excel: ใช้ความกว้างตัวเลขของฟอนต์ปกติของไฟล์ (max digit width)
+let MDW = 7;
+const colPx = (w) => Math.trunc(((256 * (w || 8.43) + Math.trunc(128 / MDW)) / 256) * MDW);
+function digitWidth(name, sizePt) {
+  try {
+    const c = document.createElement("canvas").getContext("2d");
+    c.font = `${sizePt * 4 / 3}px "${name}"`;
+    return Math.round(Math.max(...[..."0123456789"].map((d) => c.measureText(d).width))) || 7;
+  } catch { return 7; }
+}
+const fontCss = (name) => `${name ? `'${name.replace(/'/g, "")}',` : ""}'Angsana New','Tahoma','Noto Sans Thai',sans-serif`;
 const rowPx = (h) => Math.round((h || 15) * 4 / 3);
 
 const argb = (c) => {
@@ -44,6 +53,10 @@ export async function renderXlsx(buffer, container) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
   const ws = wb.worksheets[0];
+  // ฟอนต์ปกติของไฟล์ (เซลล์ว่างไกลๆ ได้สไตล์ปกติ) → ใช้คำนวณความกว้างคอลัมน์
+  const nf = ws.getCell(1000, 200).font || {};
+  try { await document.fonts?.load(`${(nf.size || 11) * 4 / 3}px "${nf.name || "Calibri"}"`); } catch { /* ไม่มีฟอนต์ */ }
+  MDW = digitWidth(nf.name || "Calibri", nf.size || 11);
 
   // ขอบเขตที่จะแสดง: ช่วงพิมพ์ ถ้าไม่มีใช้แถว/คอลัมน์สุดท้ายที่มีค่า เส้นขอบ หรือสีพื้น
   let maxR = 0, maxC = 0;
@@ -79,7 +92,7 @@ export async function renderXlsx(buffer, container) {
   const totalW = widths.reduce((a, b) => a + b, 0);
   const totalH = heights.reduce((a, b) => a + b, 0);
 
-  let html = `<table style="border-collapse:collapse;table-layout:fixed;width:${totalW}px;font-family:'Tahoma','Noto Sans Thai',sans-serif;color:#000;background:#fff">`;
+  let html = `<table style="border-collapse:collapse;table-layout:fixed;width:${totalW}px;font-family:${fontCss(nf.name)};color:#000;background:#fff">`;
   html += "<colgroup>" + widths.map((w) => `<col style="width:${w}px">`).join("") + "</colgroup>";
   for (let r = 1; r <= maxR; r++) {
     html += `<tr style="height:${heights[r - 1]}px">`;
@@ -103,13 +116,13 @@ export async function renderXlsx(buffer, container) {
         `white-space:${a.wrapText ? "pre-wrap" : "nowrap"}`,
         `text-align:${a.horizontal === "centerContinuous" ? "center" : a.horizontal || (typeof cell.value === "number" ? "right" : "left")}`,
         `vertical-align:${a.vertical === "middle" ? "middle" : a.vertical === "top" ? "top" : "bottom"}`,
-        `font-size:${(f.size || 11) * 4 / 3}px`,
+        `font-size:${(f.size || 11) * 4 / 3}px`, f.name ? `font-family:${fontCss(f.name)}` : "",
         f.bold ? "font-weight:700" : "", f.italic ? "font-style:italic" : "", f.underline ? "text-decoration:underline" : "",
         argb(f.color) ? `color:${argb(f.color)}` : "",
         fill ? `background:${fill}` : "",
         `border-top:${borderCss(b.top)}`, `border-left:${borderCss(b.left)}`,
         `border-bottom:${borderCss(bb.bottom || b.bottom)}`, `border-right:${borderCss(bb.right || b.right)}`,
-        "line-height:1.2",
+        "line-height:1.15",
       ].filter(Boolean).join(";");
       html += `<td${sp ? ` rowspan="${sp.rs}" colspan="${sp.cs}"` : ""} style="${css}">${esc(fmtValue(cell))}</td>`;
     }
@@ -147,5 +160,27 @@ export async function renderXlsx(buffer, container) {
   }
 
   wrap.insertAdjacentHTML("beforeend", imgs);
-  return { width: totalW, height: wrap.offsetHeight || totalH };
+
+  // จัดเป็นหน้ากระดาษแบบตอนพิมพ์: ขนาดกระดาษ แนวนอน/ตั้ง ระยะขอบ ย่อให้พอดีความกว้าง และจัดกึ่งกลาง
+  const ps = ws.pageSetup || {};
+  const A4 = [793.7, 1122.5], LETTER = [816, 1056];
+  let [pw, ph] = ps.paperSize === 1 ? LETTER : A4;
+  if (ps.orientation === "landscape") [pw, ph] = [ph, pw];
+  const mg = ps.margins || { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75 };
+  const contentW = totalW, contentH = wrap.offsetHeight || totalH;
+  const availW = pw - (mg.left + mg.right) * 96;
+  let scale = (ps.scale || 100) / 100;
+  if (ps.fitToPage) {
+    scale = ps.fitToWidth ? Math.min(1, availW / contentW) : 1;
+    if (ps.fitToHeight) scale = Math.min(scale, (ph - (mg.top + mg.bottom) * 96) / contentH);
+  }
+  const left = ps.horizontalCentered ? (pw - contentW * scale) / 2 : mg.left * 96;
+  const top = mg.top * 96;
+  const pageH = Math.max(ph, top + contentH * scale + mg.bottom * 96);
+  const page = document.createElement("div");
+  page.style.cssText = `position:relative;width:${pw}px;height:${pageH}px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);overflow:hidden`;
+  wrap.style.cssText += `;position:absolute;left:${left}px;top:${top}px;transform:scale(${scale});transform-origin:0 0`;
+  container.appendChild(page);
+  page.appendChild(wrap);
+  return { width: pw, height: pageH };
 }
