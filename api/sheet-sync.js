@@ -46,6 +46,7 @@ const SHEET_SITE_MAP = {
   'SET (Ratchada TowerA โถง)': ['SET_2'],
   'SET (Ratchada TowerA Fl5,6,9,26)': ['SET_3'],
   'Cloud11': ['CLOUD11'],
+  'UTCC': ['UTCC'],
 };
 // จับคู่หัวคอลัมน์แบบไม่สนตัวพิมพ์เล็ก/ใหญ่ ช่องว่าง _ - . (เช่น "CLOUD 11" = "Cloud11")
 const normKey = (x) => String(x || '').toLowerCase().replace(/[\s_.\-()]/g, '');

@@ -48,6 +48,7 @@ export const SITE_CONFIG = {
   'CMA_1':   { site: 'SET Northpark 1' },
   'CMA_2':   { site: 'SET Northpark 2' },
   'CLOUD11': { site: 'Cloud11' },
+  'UTCC':    { site: 'UTCC' },
 };
 
 // การผูกหุ่นกับไซต์ด้วย VIN ทำที่ฝั่งเซิร์ฟเวอร์ (api/_viggo.js → VIN_PROJECT) — ข้อมูลที่มาถึงหน้าเว็บแก้ project_name แล้ว
@@ -64,7 +65,7 @@ export const SITE_ORDER = [
   'SET_1', 'SET_2', 'SET_3', 'CMA_1', 'CMA_2',
   'RAV_CHM', 'CP-meiji',
   'AOTGA_TH_3', 'AOTGA_TH_2', 'AOTGA_TH_1',
-  'CLOUD11',
+  'CLOUD11', 'UTCC',
 ];
 export function orderIndex(code) {
   const i = SITE_ORDER.indexOf(code);
