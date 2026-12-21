@@ -83,7 +83,7 @@ export function parseFFM(raw) {
 
 // อัปเดต SOP ทุกครั้งที่เคสใหม่สอนอะไรใหม่ — แก้ SOP_UPDATED ด้วย
 // when = ใช้เมื่อไหร่ (ภาษาหน้างาน), steps = ทีละขั้น อ้างชื่อปุ่ม/template ในหน้านี้ให้มากที่สุด
-const SOP_UPDATED = "16 ธ.ค. 2569";
+const SOP_UPDATED = "21 ธ.ค. 2569";
 
 export const SOPS = [
   {
@@ -404,6 +404,8 @@ export const SOPS = [
       "Back up ทุกแถวก่อน",
       "ย้าย breakdown ไปผูก shipment ของเที่ยวใหม่ · แก้ flight_id ที่หัว D/O (in_delivery_orders) · แก้ flight_date ใน in_booking_flights · routing เที่ยวใหม่ mvt_status = RCF · ลบ shipment / routing ของเที่ยวเดิม",
       "ตัวอย่าง 999-97403585 CA821 11NOV → 12NOV (12/11/2569): breakdown 220018 → shipment 246572, D/O 168567 → flight 747978, ลบ shipment 246160 และ routing 224162",
+      "ถ้าเที่ยวใหม่ไม่มี shipment ของ AWB นี้ (FFM เที่ยวใหม่ไม่ได้สร้างให้): ไม่ต้องลบอะไร — ย้าย shipment เดิมไป manifest ของเที่ยวใหม่ (in_shipments.manifest_id → manifest ของ FFM เที่ยวใหม่ หาได้จาก imp_messages.flight_id → in_manifests.imp_msg_id) breakdown ผูก shipment อยู่แล้วจะตามไปเอง + แก้ flight_date ใน in_booking_flights · ถ้า D/O ถูกลบไปแล้วให้หน้างานออกใหม่ (เคส 217-09728154 TG201 19DEC → 20DEC, 21/12/2569: shipment 256839 manifest 117246 → 117343, booking_flights 287895 → 2026-12-20)",
+      "ระวัง: บางครั้งหน้างานย้าย routing เองไปแล้วแต่ยังไม่ครบ — routing ถูกแต่ shipment/manifest และ booking_flights ยังเป็นเที่ยวเดิม บิลจะยังโผล่ใน breakdown เที่ยวเดิม",
     ],
   },
   {
